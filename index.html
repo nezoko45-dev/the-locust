@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>THE LOCUST — Haunted Forest</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#dce5d9;font-family:Georgia,serif}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:22px;left:26px;font-size:clamp(20px,3vw,34px);letter-spacing:.28em;color:#c5d0c1;text-shadow:0 2px 12px #000}#hint{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);font:12px/1.6 Arial,sans-serif;letter-spacing:.13em;color:#aab7a6;text-align:center;text-shadow:0 2px 8px #000}#status{position:absolute;right:24px;top:26px;font:11px Arial,sans-serif;letter-spacing:.2em;color:#b7c3b1}#vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 35%,#0009 100%)}#start{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse,#17231bde,#020403f5);z-index:5;text-align:center}#panel{max-width:600px;padding:35px}#panel h1{font-size:clamp(38px,8vw,76px);font-weight:normal;letter-spacing:.22em;margin:0 0 12px}#panel p{font:13px/1.9 Arial,sans-serif;color:#aab5a6;letter-spacing:.08em}button{margin-top:24px;background:transparent;border:1px solid #8c9b87;color:#e2e9df;padding:14px 34px;letter-spacing:.2em;font:12px Arial;cursor:pointer}button:hover{background:#dce5d91a}#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:#d8e2d4;box-shadow:0 0 8px #d8e2d4;opacity:.65}
+</style>
+</head>
+<body>
+<div id="hud"><div id="title">THE LOCUST</div><div id="status">THE WOODS ARE NEVER EMPTY</div><div id="cross"></div><div id="vignette"></div><div id="hint">W A S D — MOVE &nbsp; · &nbsp; MOUSE — LOOK &nbsp; · &nbsp; SHIFT — RUN &nbsp; · &nbsp; F — FLASHLIGHT</div></div>
+<div id="start"><div id="panel"><h1>THE LOCUST</h1><p>A haunted forest with no mission and no safe path.<br>Explore as far as you dare. Something is hunting you.</p><button id="begin">ENTER THE WOODS</button><p>WASD to move · Mouse to look · Shift to run · F for flashlight · Esc to release mouse</p></div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x07100c);scene.fog=new THREE.FogExp2(0x07100c,.019);
+const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.08,260);camera.position.set(0,1.7,0);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0x9aaa9a,0x10150f,1.0));
+const moon=new THREE.DirectionalLight(0x9eafaa,1.0);moon.position.set(-35,55,20);moon.castShadow=true;moon.shadow.mapSize.set(1024,1024);scene.add(moon);
+const flashlight=new THREE.SpotLight(0xdce8d6,0,34,Math.PI/7,.42,1.4);flashlight.position.set(0,0,0);flashlight.target.position.set(0,0,-1);camera.add(flashlight,flashlight.target);scene.add(camera);
+const groundMat=new THREE.MeshStandardMaterial({color:0x172019,roughness:1});
+const trunkMat=new THREE.MeshStandardMaterial({color:0x29251d,roughness:1});
+const branchMat=new THREE.MeshStandardMaterial({color:0x201f19,roughness:1});
+const leafMat=new THREE.MeshStandardMaterial({color:0x101b14,roughness:1});
+const world=new THREE.Group();scene.add(world);
+const chunks=new Map(),CHUNK=42,KEEP=3;
+function seeded(n){let x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
+function beam(a,b,r,mat,parent){const d=new THREE.Vector3().subVectors(b,a),m=new THREE.Mesh(new THREE.CylinderGeometry(r*.72,r,d.length(),5),mat);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());m.castShadow=true;parent.add(m);return m}
+function makeTree(parent,x,z,seed){const h=7+seeded(seed)*11,r=.32+seeded(seed+1)*.38;const trunk=new THREE.Mesh(new THREE.CylinderGeometry(r*.42,r,h,7),trunkMat);trunk.position.set(x,h/2,z);trunk.castShadow=true;parent.add(trunk);
+const count=3+Math.floor(seeded(seed+2)*5);for(let j=0;j<count;j++){const y=h*(.48+seeded(seed+10+j)*.48),ang=seeded(seed+30+j)*Math.PI*2,len=2.5+seeded(seed+50+j)*5;const start=new THREE.Vector3(x,y,z),end=new THREE.Vector3(x+Math.cos(ang)*len,y+1.1+seeded(seed+70+j)*2,z+Math.sin(ang)*len);beam(start,end,.12+seeded(seed+80+j)*.1,branchMat,parent);if(j%2===0){const twigEnd=end.clone().add(new THREE.Vector3(Math.cos(ang+1)*len*.45,1,Math.sin(ang+1)*len*.45));beam(end,twigEnd,.07,branchMat,parent)}}
+if(seeded(seed+4)>.18){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.4+seeded(seed+5)*2,1),leafMat);crown.position.set(x,h*.91,z);crown.scale.set(1.2,.7,1.2);crown.castShadow=true;parent.add(crown)}}
+function buildChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);world.add(g);const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
+for(let i=0;i<30;i++){const seed=(cx*73856093+cz*19349663+i*83492791)>>>0;let x=seeded(seed)*CHUNK,z=seeded(seed+9)*CHUNK;if(Math.hypot(cx*CHUNK+x,cz*CHUNK+z)<8)continue;makeTree(g,x,z,seed)}
+// scattered fallen limbs
+for(let i=0;i<5;i++){const seed=(cx*9137+cz*7919+i*1777)>>>0;const x=seeded(seed)*CHUNK,z=seeded(seed+2)*CHUNK,a=new THREE.Vector3(x,.35,z),b=new THREE.Vector3(x+(seeded(seed+3)-.5)*8,.2,z+(seeded(seed+4)-.5)*8);beam(a,b,.17,branchMat,g)}
+chunks.set(key,g)}
+function updateChunks(){const cx=Math.floor(camera.position.x/CHUNK),cz=Math.floor(camera.position.z/CHUNK);for(let x=cx-KEEP;x<=cx+KEEP;x++)for(let z=cz-KEEP;z<=cz+KEEP;z++)buildChunk(x,z);for(const [k,g] of chunks){const [x,z]=k.split(',').map(Number);if(Math.abs(x-cx)>KEEP+1||Math.abs(z-cz)>KEEP+1){world.remove(g);chunks.delete(k)}}}
+const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'){flashlight.intensity=flashlight.intensity?0:5.2}});addEventListener('keyup',e=>keys[e.code]=false);
+let yaw=0,pitch=0,locked=false;const start=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)start.style.display='none';else if(start.dataset.started!=='yes')start.style.display='grid'});start.dataset.started='yes';
+document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0018;pitch=THREE.MathUtils.clamp(pitch,-1.25,1.25)});
+const player=new THREE.Vector3(0,1.7,0),clock=new THREE.Clock();let monster=null,mixer=null,actions={},activeAction=null,monsterState='stalk',lastSeen=0,spawned=false;
+const loader=new GLTFLoader();loader.load('./the_locust_with_light.glb',gltf=>{monster=gltf.scene;monster.scale.setScalar(.9);monster.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});scene.add(monster);mixer=new THREE.AnimationMixer(monster);for(const clip of gltf.animations){const a=mixer.clipAction(clip);actions[clip.name.toLowerCase()]=a}console.log('Locust animation clips:',gltf.animations.map(c=>c.name));playAnim('run');spawnMonster()},undefined,e=>console.error('Could not load Locust model',e));
+function playAnim(type){if(!mixer)return;const names=Object.keys(actions);let key=names.find(n=>type==='attack'?/attack|bite|hit|strike/.test(n):type==='crawl'?/crawl|charge|low/.test(n):/run|walk|move|locomotion/.test(n));if(!key)key=names.find(n=>/idle|stand|default/.test(n))||names[0];if(!key)return;const next=actions[key];if(activeAction===next)return;next.reset().fadeIn(.22).play();if(activeAction)activeAction.fadeOut(.2);activeAction=next}
+function spawnMonster(){if(!monster)return;monster.position.set(player.x+22,0,player.z-25);spawned=true}
+function updateMonster(dt,t){if(!monster||!spawned)return;const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz);const dir=new THREE.Vector3(dx,0,dz).normalize();monster.rotation.y=Math.atan2(dir.x,dir.z);if(dist<2.6){monsterState='attack';playAnim('attack')}else if(dist<12){monsterState='charge';playAnim('crawl')}else{monsterState='stalk';playAnim('run')}const speed=monsterState==='charge'?7.2:monsterState==='stalk'?2.4:0;if(speed){monster.position.addScaledVector(dir,speed*dt)}if(mixer)mixer.update(dt);if(dist<1.4){document.getElementById('status').textContent='THE LOCUST HAS FOUND YOU';document.getElementById('status').style.color='#d78b79'}else document.getElementById('status').textContent=dist<12?'IT IS CHARGING':'THE WOODS ARE NEVER EMPTY'}
+const forward=new THREE.Vector3(),right=new THREE.Vector3();function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq())move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);player.add(move);camera.position.copy(player);updateChunks();updateMonster(dt,clock.elapsedTime);renderer.render(scene,camera)}
+updateChunks();tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
