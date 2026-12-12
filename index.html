@@ -130,27 +130,44 @@ function updateMonster(dt,t){
  if(dist<1.45){monsterState='attack';killPlayer()}
  else{
   monsterState='charge';playAnim('run');
-  const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
-  const desired=screenGapHeading(monster,targetYaw,.82,2.8,dt,speed);
-  const turn=Math.atan2(Math.sin(desired-monster.rotation.y),Math.cos(desired-monster.rotation.y));
-  monster.rotation.y+=THREE.MathUtils.clamp(turn,-3.2*dt,3.2*dt);
+  const speed=7,oldX=monster.position.x,oldZ=monster.position.z,oldYaw=monster.rotation.y;
   const step=Math.min(speed*dt,Math.max(0,dist-1.1));
-  const nx=oldX+Math.sin(monster.rotation.y)*step,nz=oldZ+Math.cos(monster.rotation.y)*step;
-  if(step>0&&bodyClear(nx,nz,.82,2.8,oldX,oldZ))monster.position.set(nx,0,nz);
-  const moved=Math.hypot(monster.position.x-oldX,monster.position.z-oldZ);
-  if(moved<Math.max(.015,speed*dt*.12))monsterStuckTime+=dt;else monsterStuckTime=0;
-  // Recover from persistent pinning, including cases where wall-sliding made tiny progress.
-  if(monsterStuckTime>.42){
-   const escape=findMonsterEscape(targetYaw);
-   if(escape){
-    monster.position.set(escape.x,0,escape.z);
-    monster.rotation.y=escape.yaw;
-    monsterSteerYaw=escape.yaw;
-    monsterStuckTime=0;
-   }else{
-    // If no immediate step is clear, rotate toward the clearest full-circle direction and retry next frame.
-    monster.rotation.y+=Math.PI/2;
-    monsterStuckTime=.18;
+  // Screen-space steering proposes a preferred lane; physical swept collision checks decide what can actually move.
+  const preferred=screenGapHeading(monster,targetYaw,.82,2.8,dt,speed);
+  const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  let best=null;
+  const probe=Math.max(.25,step);
+  // Test a dense 360-degree fan every frame, not only after the monster becomes stuck.
+  for(let i=0;i<144;i++){
+   const a=oldYaw+i*Math.PI/72,nx=oldX+Math.sin(a)*probe,nz=oldZ+Math.cos(a)*probe;
+   if(!bodyClear(nx,nz,.82,2.8,oldX,oldZ))continue;
+   const targetError=Math.abs(delta(a-targetYaw));
+   const preferredError=Math.abs(delta(a-preferred));
+   const turnError=Math.abs(delta(a-oldYaw));
+   const score=targetError+preferredError*.24+turnError*.12;
+   if(!best||score<best.score)best={x:nx,z:nz,yaw:a,score};
+  }
+  if(best&&step>0){
+   monster.position.set(best.x,0,best.z);
+   // Face the exact safe movement direction; avoid steering lag that pushes into the next trunk.
+   monster.rotation.y=best.yaw;
+   monsterSteerYaw=best.yaw;
+   monsterStuckTime=0;
+  }else{
+   monsterStuckTime+=dt;
+   if(monsterStuckTime>.16){
+    // A larger-radius escape sweep handles tight tree clusters and narrow gaps.
+    let escape=null;
+    for(const distance of [1.5,2.4,3.6,5.0]){
+     for(let i=0;i<180;i++){
+      const a=oldYaw+i*Math.PI/90,nx=oldX+Math.sin(a)*distance,nz=oldZ+Math.cos(a)*distance;
+      if(!bodyClear(nx,nz,.82,2.8,oldX,oldZ))continue;
+      const score=Math.abs(delta(a-targetYaw))+Math.abs(delta(a-preferred))*.18+Math.abs(delta(a-oldYaw))*.08;
+      if(!escape||score<escape.score)escape={x:nx,z:nz,yaw:a,score};
+     }
+     if(escape)break;
+    }
+    if(escape){monster.position.set(escape.x,0,escape.z);monster.rotation.y=escape.yaw;monsterSteerYaw=escape.yaw;monsterStuckTime=0}
    }
   }
  }
