@@ -153,22 +153,47 @@ function updateMonster(dt,t){
   else{
    monsterStuckTime+=dt;
    if(monsterStuckTime>.18){
-    let escape=null;
-    for(const distance of [1.4,2.2,3.2,4.5,6,8]){
-     for(let i=0;i<240;i++){
-      const a=oldYaw+i*Math.PI/120,nx=oldX+Math.sin(a)*distance,nz=oldZ+Math.cos(a)*distance;
+    // Back up while keeping the Locust facing the direction it was already looking.
+    // Try straight reverse first, then a shallow reverse arc if the tree blocks that line.
+    let reverse=null;
+    const reverseOffsets=[0,-.12,.12,-.24,.24,-.4,.4,-.62,.62,-.9,.9];
+    for(const distance of [.45,.7,1.0,1.4,1.9,2.5,3.2]){
+     for(const offset of reverseOffsets){
+      const a=oldYaw+Math.PI+offset;
+      const nx=oldX+Math.sin(a)*distance,nz=oldZ+Math.cos(a)*distance;
       if(!monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ))continue;
-      const nextDist=Math.hypot(player.x-nx,player.z-nz),progress=dist-nextDist;
-      const score=-progress*3+Math.abs(delta(a-targetYaw))*.22+Math.abs(delta(a-preferred))*.12+Math.abs(delta(a-oldYaw))*.04;
-      if(!escape||score<escape.score)escape={x:nx,z:nz,yaw:a,score,progress};
+      const nextDist=Math.hypot(player.x-nx,player.z-nz);
+      const progress=dist-nextDist;
+      const score=Math.abs(offset)*2+Math.max(0,progress)*.35+distance*.015;
+      if(!reverse||score<reverse.score)reverse={x:nx,z:nz,score};
      }
-     if(escape&&escape.progress>0.02)break;escape=null;
+     if(reverse)break;
     }
-    if(escape){monster.position.set(escape.x,0,escape.z);monster.rotation.y=escape.yaw;monsterSteerYaw=escape.yaw;monsterStuckTime=0}
-    else if(monsterStuckTime>1.0){
-     // If local steering cannot make measurable progress, automatically free the monster.
-     const recovery=findMonsterEscape(targetYaw);
-     if(recovery){monster.position.set(recovery.x,0,recovery.z);monster.rotation.y=recovery.yaw;monsterSteerYaw=recovery.yaw;monsterStuckTime=0}
+    if(reverse){
+     monster.position.set(reverse.x,0,reverse.z);
+     // Do not turn around: the Locust visibly backs up in reverse.
+     monster.rotation.y=oldYaw;
+     monsterSteerYaw=oldYaw;
+     monsterStuckTime=0;
+    }else if(monsterStuckTime>1.2){
+     // If a straight/shallow reverse is impossible, widen the reverse arc rather than teleport.
+     let retreat=null;
+     for(const distance of [1.0,1.6,2.4,3.2,4.2]){
+      for(let i=-18;i<=18;i++){
+       const a=oldYaw+Math.PI+i*(Math.PI/90);
+       const nx=oldX+Math.sin(a)*distance,nz=oldZ+Math.cos(a)*distance;
+       if(!monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ))continue;
+       const score=Math.abs(i)+distance*.025;
+       if(!retreat||score<retreat.score)retreat={x:nx,z:nz,score};
+      }
+      if(retreat)break;
+     }
+     if(retreat){
+      monster.position.set(retreat.x,0,retreat.z);
+      monster.rotation.y=oldYaw;
+      monsterSteerYaw=oldYaw;
+      monsterStuckTime=0;
+     }
     }
    }
   }
