@@ -84,12 +84,29 @@ function screenGapHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
   if(!visible)score+=.35;
   candidates.push({yaw,score,progress:Math.cos(delta(yaw-targetYaw))});
  }
- if(!candidates.length)return targetYaw;
+ if(!candidates.length){
+  // Emergency 360-degree escape: test short, medium, then longer steps.
+  let escape=null;
+  for(const distance of [1.0,1.8,2.8,4.0]){
+   for(let i=0;i<72;i++){
+    const candidateYaw=heading+i*Math.PI/36;
+    const nx=actor.position.x+Math.sin(candidateYaw)*distance,nz=actor.position.z+Math.cos(candidateYaw)*distance;
+    if(!bodyClear(nx,nz,radius,bodyHeight,actor.position.x,actor.position.z))continue;
+    const targetError=Math.abs(delta(candidateYaw-targetYaw));
+    const turnError=Math.abs(delta(candidateYaw-heading));
+    const score=targetError+turnError*.16;
+    if(!escape||score<escape.score)escape={yaw:candidateYaw,score};
+   }
+   if(escape)break;
+  }
+  if(escape){monsterSteerYaw=escape.yaw;return escape.yaw;}
+  return heading; // Completely enclosed: hold position rather than ram a wall.
+ }
  candidates.sort((a,b)=>a.score-b.score);
  // Hold the current corridor unless a materially better route is available.
  const best=candidates[0].yaw;monsterSteerYaw=best;return best;
 }
-function updateMonster(dt,t){if(!monster||!spawned)return;if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return;}const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz),targetYaw=Math.atan2(dx,dz);if(dist<1.45){monsterState='attack';killPlayer()}else{monsterState='charge';playAnim('run');const speed=7;const desired=screenGapHeading(monster,targetYaw,.82,2.8,dt,speed),turn=Math.atan2(Math.sin(desired-monster.rotation.y),Math.cos(desired-monster.rotation.y));if(Math.abs(turn)<.012)monster.rotation.y=desired;else monster.rotation.y+=THREE.MathUtils.clamp(turn,-3.2*dt,3.2*dt);const step=Math.min(speed*dt,Math.max(0,dist-1.1)),nx=monster.position.x+Math.sin(monster.rotation.y)*step,nz=monster.position.z+Math.cos(monster.rotation.y)*step;if(bodyClear(nx,nz,.82,2.8,monster.position.x,monster.position.z))monster.position.set(nx,0,nz);else{const slideX=monster.position.x+Math.sin(monster.rotation.y)*step,slideZ=monster.position.z+Math.cos(monster.rotation.y)*step;if(bodyClear(slideX,monster.position.z,.82,2.8,monster.position.x,monster.position.z))monster.position.x=slideX;if(bodyClear(monster.position.x,slideZ,.82,2.8,monster.position.x,monster.position.z))monster.position.z=slideZ}}if(mixer)mixer.update(dt);if(!playerDead)document.getElementById('status').textContent='IT IS CHARGING'}
+function updateMonster(dt,t){if(!monster||!spawned)return;if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return;}const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz),targetYaw=Math.atan2(dx,dz);if(dist<1.45){monsterState='attack';killPlayer()}else{monsterState='charge';playAnim('run');const speed=7;const desired=screenGapHeading(monster,targetYaw,.82,2.8,dt,speed),turn=Math.atan2(Math.sin(desired-monster.rotation.y),Math.cos(desired-monster.rotation.y));if(Math.abs(turn)<.012)monster.rotation.y=desired;else monster.rotation.y+=THREE.MathUtils.clamp(turn,-3.2*dt,3.2*dt);const step=Math.min(speed*dt,Math.max(0,dist-1.1)),oldX=monster.position.x,oldZ=monster.position.z,nx=oldX+Math.sin(monster.rotation.y)*step,nz=oldZ+Math.cos(monster.rotation.y)*step;if(bodyClear(nx,nz,.82,2.8,oldX,oldZ))monster.position.set(nx,0,nz);else{const slideX=oldX+Math.sin(monster.rotation.y)*step,slideZ=oldZ+Math.cos(monster.rotation.y)*step;let moved=false;if(bodyClear(slideX,oldZ,.82,2.8,oldX,oldZ)){monster.position.x=slideX;moved=true}if(bodyClear(oldX,slideZ,.82,2.8,oldX,oldZ)){monster.position.z=slideZ;moved=true}if(!moved){const escape=screenGapHeading(monster,targetYaw,.82,2.8,dt,Math.max(speed,9));monster.rotation.y=escape}}}if(mixer)mixer.update(dt);if(!playerDead)document.getElementById('status').textContent='IT IS CHARGING'}
 const forward=new THREE.Vector3(),right=new THREE.Vector3();function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq())move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);if(!playerDead){const nx=player.x+move.x,nz=player.z+move.z;if(bodyClear(nx,nz,.38,1.75,player.x,player.z)){player.x=nx;player.z=nz}else{if(bodyClear(nx,player.z,.38,1.75,player.x,player.z))player.x=nx;if(bodyClear(player.x,nz,.38,1.75,player.x,player.z))player.z=nz}}camera.position.copy(player);updateChunks();updateMonster(dt,clock.elapsedTime);renderer.render(scene,camera)}
 updateChunks();tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
