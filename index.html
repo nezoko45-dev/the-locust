@@ -117,13 +117,16 @@ function screenGapHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
 function findMonsterEscape(targetYaw){
  const heading=monster.rotation.y,delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
  let best=null;
- for(const distance of [1.15,1.8,2.6,3.4]){
-  for(let i=0;i<72;i++){
-   const a=heading+i*Math.PI/36,nx=monster.position.x+Math.sin(a)*distance,nz=monster.position.z+Math.cos(a)*distance;
-   if(!bodyClear(nx,nz,.82,2.8,monster.position.x,monster.position.z))continue;
-   const targetError=Math.abs(delta(a-targetYaw)),turnError=Math.abs(delta(a-heading));
-   const score=targetError+turnError*.10-distance*.015;
-   if(!best||score<best.score)best={x:nx,z:nz,yaw:a,score,distance};
+ // Recovery is a short relocation, not a player-death side effect: find a genuinely clear
+ // pocket around the Locust, even when it is already intersecting several tree colliders.
+ for(const distance of [1.5,2.2,3,4,5.5,7,9,12,15]){
+  for(let i=0;i<180;i++){
+   const a=i*Math.PI/90,nx=monster.position.x+Math.sin(a)*distance,nz=monster.position.z+Math.cos(a)*distance;
+   if(!bodyClear(nx,nz,.82,2.8))continue;
+   const nextDist=Math.hypot(player.x-nx,player.z-nz);
+   const progress=Math.hypot(player.x-monster.position.x,player.z-monster.position.z)-nextDist;
+   const score=distance-progress*1.8+Math.abs(delta(a-targetYaw))*.12;
+   if(!best||score<best.score)best={x:nx,z:nz,yaw:Math.atan2(player.x-nx,player.z-nz),score,distance};
   }
   if(best)break;
  }
@@ -146,7 +149,7 @@ function updateMonster(dt,t){
    const score=-progress*2.8+Math.abs(delta(a-targetYaw))*.32+Math.abs(delta(a-preferred))*.18+Math.abs(delta(a-oldYaw))*.08;
    if(!best||score<best.score)best={x:nx,z:nz,yaw:a,score,progress};
   }
-  if(best&&best.progress>0.0001){monster.position.set(best.x,0,best.z);monster.rotation.y=best.yaw;monsterSteerYaw=best.yaw;monsterStuckTime=0}
+  if(best&&best.progress>Math.max(.015,step*.12)){monster.position.set(best.x,0,best.z);monster.rotation.y=best.yaw;monsterSteerYaw=best.yaw;monsterStuckTime=0}
   else{
    monsterStuckTime+=dt;
    if(monsterStuckTime>.18){
@@ -162,6 +165,11 @@ function updateMonster(dt,t){
      if(escape&&escape.progress>0.02)break;escape=null;
     }
     if(escape){monster.position.set(escape.x,0,escape.z);monster.rotation.y=escape.yaw;monsterSteerYaw=escape.yaw;monsterStuckTime=0}
+    else if(monsterStuckTime>1.0){
+     // If local steering cannot make measurable progress, automatically free the monster.
+     const recovery=findMonsterEscape(targetYaw);
+     if(recovery){monster.position.set(recovery.x,0,recovery.z);monster.rotation.y=recovery.yaw;monsterSteerYaw=recovery.yaw;monsterStuckTime=0}
+    }
    }
   }
  }
