@@ -72,7 +72,15 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
    const v=cam.worldToLocal(new THREE.Vector3(x,y,z)),depth=-v.z;if(depth<=.12)continue;
    const sx=v.x/(depth*tanHalf*cam.aspect);left=Math.min(left,sx);right=Math.max(right,sx);near=Math.min(near,depth);
   }
-  if(Number.isFinite(left)&&right>=-1.1&&left<=1.1&&near<34)projected.push({min:Math.max(-1.1,left),max:Math.min(1.1,right),depth:near});
+  // Only count obstacles that actually overlap the camera's visible screen.
+  if(Number.isFinite(left)&&right>=-1&&left<=1&&near<34)projected.push({min:Math.max(-1,left),max:Math.min(1,right),depth:near});
+ }
+ // Empty screen means pure pursuit: discard all previous steering memory.
+ if(projected.length===0){
+  actor.userData.screenSteeringObstacleCount=0;
+  actor.userData.screenSteeringArcDegrees=0;
+  monsterSteerYaw=null;
+  return targetYaw;
  }
  const probe=Math.max(1.8,Math.min(3.6,speed*Math.max(dt,.016)*3)),ranked=[];
  const arcObstacleCount=projected.length;
