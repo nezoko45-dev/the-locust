@@ -75,8 +75,14 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
   if(Number.isFinite(left)&&right>=-1.1&&left<=1.1&&near<34)projected.push({min:Math.max(-1.1,left),max:Math.min(1.1,right),depth:near});
  }
  const probe=Math.max(1.8,Math.min(3.6,speed*Math.max(dt,.016)*3)),ranked=[];
- for(let i=0;i<=32;i++){
-  const screenX=-.96+i*(1.92/32),yaw=heading+Math.atan(screenX*Math.tan(horizontalHalf));
+ const arcObstacleCount=projected.length;
+ const arcDegrees=Math.min(60,arcObstacleCount*5),arcWidth=THREE.MathUtils.degToRad(arcDegrees);
+ const arcSamples=arcObstacleCount?Math.ceil(arcDegrees/5)*2+1:1;
+ actor.userData.screenSteeringObstacleCount=arcObstacleCount;
+ actor.userData.screenSteeringArcDegrees=arcDegrees;
+ for(let i=0;i<arcSamples;i++){
+  const t=arcSamples===1?0:(i/(arcSamples-1))*2-1,yaw=targetYaw+t*arcWidth;
+  const screenX=THREE.MathUtils.clamp(Math.tan(delta(yaw-heading))/Math.tan(horizontalHalf),-1,1);
   const nx=p.x+Math.sin(yaw)*probe,nz=p.z+Math.cos(yaw)*probe;
   if(!monsterMoveClear(nx,nz,radius,bodyHeight,p.x,p.z))continue;
   let obstacleCost=0,clearance=1.1;
@@ -89,7 +95,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
   const persistence=monsterSteerYaw===null?0:Math.abs(delta(yaw-monsterSteerYaw))*.12;
   ranked.push({yaw,score:targetError*2.3+obstacleCost-clearance*.035+turnError*.025+persistence});
  }
- if(!ranked.length)for(let i=0;i<24;i++){const yaw=heading+i*Math.PI/12,nx=p.x+Math.sin(yaw)*probe,nz=p.z+Math.cos(yaw)*probe;if(monsterMoveClear(nx,nz,radius,bodyHeight,p.x,p.z))ranked.push({yaw,score:Math.abs(delta(yaw-targetYaw))*2.3})}
+
  ranked.sort((a,b)=>a.score-b.score);if(!ranked.length)return heading;monsterSteerYaw=ranked[0].yaw;return ranked[0].yaw;
 }
 
