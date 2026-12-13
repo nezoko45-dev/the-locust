@@ -99,8 +99,8 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  actor.userData.screenSteeringObstacleCount=count;
  let timer=Math.max(0,(ud.mainSteeringTimer||0)-Math.max(0,dt));
  if(count===0){ud.mainSteeringEncounter=false;ud.mainSteeringLastCount=0;ud.mainSteeringLockedYaw=null;}
- else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;ud.mainSteeringLastCount=count;timer=count*.24;}
- else if(count>(ud.mainSteeringLastCount||0)&&Number.isFinite(ud.mainSteeringLockedYaw)){timer+= (count-(ud.mainSteeringLastCount||0))*.24;ud.mainSteeringLastCount=count;}
+ else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;ud.mainSteeringLastCount=count;timer=count;}
+ else if(count>(ud.mainSteeringLastCount||0)&&Number.isFinite(ud.mainSteeringLockedYaw)){timer+=(count-(ud.mainSteeringLastCount||0));ud.mainSteeringLastCount=count;}
  ud.mainSteeringTimer=timer;
  if(ud.mainSteeringEncounter&&timer<=0&&count>0){ud.mainSteeringLockedYaw=null;const previous=monsterSteerYaw??heading,turn=delta(targetYaw-previous),maxTurn=Math.max(0,dt)*1.8,smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);monsterSteerYaw=smoothed;ud.mainSteeringMode='direct-chase';return smoothed;}
  if(Number.isFinite(ud.mainSteeringLockedYaw)&&timer>0){if(locustNavigationRayClear(actor,ud.mainSteeringLockedYaw,Math.max(1.8,Math.min(3.6,speed*Math.max(dt,.016)*3)),radius)){const previous=monsterSteerYaw??heading,turn=delta(ud.mainSteeringLockedYaw-previous),maxTurn=Math.max(0,dt)*2.4,smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);monsterSteerYaw=smoothed;ud.mainSteeringMode='locked-detour';return smoothed;}ud.mainSteeringLockedYaw=null;ud.mainSteeringMode='ray-blocked-reselect';}
