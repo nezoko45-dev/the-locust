@@ -159,6 +159,22 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
   }
   ranked.push({yaw,score:Math.abs(delta(yaw-preferred))*1.15+edgeCost-clearance*.12+Math.abs(delta(yaw-targetYaw))*.018});
  }
+ // Add a broad navigation-ray fan as well. The screen arc guides scoring,
+ // while raycasts can still discover a real opening beyond a narrow arc.
+ const rayFan=[15,-15,30,-30,45,-45,60,-60,80,-80,100,-100,125,-125,150,-150,170,-170];
+ for(const degrees of rayFan){
+  const yaw=targetYaw+THREE.MathUtils.degToRad(degrees);
+  if(ranked.some(c=>Math.abs(delta(c.yaw-yaw))<.025)||!test(yaw))continue;
+  const sx=THREE.MathUtils.clamp(Math.tan(delta(yaw-heading))/Math.tan(horizontalHalf),-1,1);
+  let edgeCost=0,clearance=1.1;
+  for(const o of projected){
+   const edge=sx<o.min?o.min-sx:sx>o.max?sx-o.max:0;
+   clearance=Math.min(clearance,edge);
+   const margin=.05+Math.min(.18,.8/Math.max(1,o.depth));
+   if(edge<margin)edgeCost+=(1-edge/margin)*(o.depth<5?2.7:o.depth<12?1.8:1);
+  }
+  ranked.push({yaw,score:Math.abs(delta(yaw-preferred))*1.15+edgeCost-clearance*.12+Math.abs(delta(yaw-targetYaw))*.018});
+ }
  ranked.sort((a,b)=>a.score-b.score);
  if(!ranked.length){
   const detour=locustFindRayDetour(actor,targetYaw,radius,bodyHeight,probe);
