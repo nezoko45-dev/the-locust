@@ -143,17 +143,8 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  const preferred=targetYaw+vectorDelta;
  const probe=Math.max(1.8,Math.min(3.6,speed*Math.max(dt,.016)*3));
  const test=yaw=>locustNavigationRayClear(actor,yaw,probe,radius)&&monsterMoveClear(p.x+Math.sin(yaw)*probe,p.z+Math.cos(yaw)*probe,radius,bodyHeight,p.x,p.z);
- if(test(preferred)){
-  if(ud.mainSteeringEncounter&&timer>0&&!Number.isFinite(ud.mainSteeringLockedYaw)){ud.mainSteeringLockedYaw=preferred;ud.mainSteeringMode='locked-detour';}
-  const previous=monsterSteerYaw??heading;
-  const turn=delta(preferred-previous);
-  const maxTurn=Math.max(0,dt)*2.4;
-  const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
-  monsterSteerYaw=smoothed;
-  return smoothed;
- }
-
- // Collision fallback samples the adaptive screen-space arc around the vector.
+ // Always evaluate raycast-validated alternate headings across the
+ // screen-derived arc before selecting and locking a route.
  const ranked=[];
  for(let i=-Math.ceil(arcDegrees/5);i<=Math.ceil(arcDegrees/5);i++){
   const yaw=preferred+THREE.MathUtils.degToRad(i*5);
@@ -166,7 +157,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
    const margin=.05+Math.min(.18,.8/Math.max(1,o.depth));
    if(edge<margin)edgeCost+=(1-edge/margin)*(o.depth<5?2.7:o.depth<12?1.8:1);
   }
-  ranked.push({yaw,score:Math.abs(delta(yaw-preferred))*1.5+edgeCost-clearance*.035+Math.abs(delta(yaw-heading))*.025});
+  ranked.push({yaw,score:Math.abs(delta(yaw-preferred))*1.15+edgeCost-clearance*.12+Math.abs(delta(yaw-targetYaw))*.018});
  }
  ranked.sort((a,b)=>a.score-b.score);
  if(!ranked.length){
