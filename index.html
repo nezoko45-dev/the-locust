@@ -204,7 +204,7 @@ function updateMonster(dt,t){
     const nextDist=Math.hypot(player.x-nx,player.z-nz),progress=dist-nextDist;
     // A clear lateral detour is valid even when it does not immediately reduce range.
     // Reject only strong movement away from the target, which prevents false stuck recovery.
-    if(progress>=-Math.max(.025,step*.35))best={x:nx,z:nz,yaw:preferred,progress};
+    if(progress>=-Math.max(.025,step*.35)||(monsterRecoveryYaw!==null&&t<monsterRecoveryUntil))best={x:nx,z:nz,yaw:preferred,progress};
    }
   }
   if(best){monster.position.set(best.x,0,best.z);monster.rotation.y=best.yaw;monsterSteerYaw=best.yaw;monsterStuckTime=0;if(monsterRecoveryYaw!==null&&t>=monsterRecoveryUntil)monsterRecoveryYaw=null;}
