@@ -76,7 +76,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  }
  const count=projected.length;
  actor.userData.screenSteeringObstacleCount=count;
- const arcDegrees=Math.min(60,count*5),arcWidth=THREE.MathUtils.degToRad(arcDegrees);
+ const arcDegrees=count*5,arcWidth=THREE.MathUtils.degToRad(arcDegrees);
  actor.userData.screenSteeringArcDegrees=arcDegrees;
  if(!count){monsterSteerYaw=null;return targetYaw;}
 
