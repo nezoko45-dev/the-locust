@@ -81,8 +81,9 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  if(!count){
   actor.userData.screenSteeringArcDegrees=0;
   const previous=monsterSteerYaw??heading;
-  const blend=1-Math.exp(-Math.max(0,dt)*9);
-  const smoothed=previous+delta(targetYaw-previous)*blend;
+  const turn=delta(targetYaw-previous);
+  const maxTurn=Math.max(0,dt)*1.8; // Limit rotation to about 103 degrees/second.
+  const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
   monsterSteerYaw=smoothed;
   return smoothed;
  }
@@ -109,8 +110,9 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  const test=yaw=>monsterMoveClear(p.x+Math.sin(yaw)*probe,p.z+Math.cos(yaw)*probe,radius,bodyHeight,p.x,p.z);
  if(test(preferred)){
   const previous=monsterSteerYaw??heading;
-  const blend=1-Math.exp(-Math.max(0,dt)*9);
-  const smoothed=previous+delta(preferred-previous)*blend;
+  const turn=delta(preferred-previous);
+  const maxTurn=Math.max(0,dt)*2.4;
+  const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
   monsterSteerYaw=smoothed;
   return smoothed;
  }
@@ -134,13 +136,15 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  if(!ranked.length){
   const fallback=test(targetYaw)?targetYaw:heading;
   const previous=monsterSteerYaw??heading;
-  const blend=1-Math.exp(-Math.max(0,dt)*9);
-  const smoothed=previous+delta(fallback-previous)*blend;
+  const turn=delta(fallback-previous);
+  const maxTurn=Math.max(0,dt)*1.8;
+  const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
   monsterSteerYaw=smoothed;
   return smoothed;
  }
- const previous=monsterSteerYaw??heading,blend=1-Math.exp(-Math.max(0,dt)*9);
- const smoothed=previous+delta(ranked[0].yaw-previous)*blend;
+ const previous=monsterSteerYaw??heading;
+ const turn=delta(ranked[0].yaw-previous),maxTurn=Math.max(0,dt)*2.4;
+ const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
  monsterSteerYaw=smoothed;return smoothed;
 }
 function updateMonster(dt,t){
