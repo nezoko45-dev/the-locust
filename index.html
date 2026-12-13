@@ -74,8 +74,15 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
   }
   if(Number.isFinite(left)&&right>=-1&&left<=1&&near<34)projected.push({min:Math.max(-1,left),max:Math.min(1,right),depth:near});
  }
- const count=projected.length;
+ const count=projected.length,ud=actor.userData||(actor.userData={});
  actor.userData.screenSteeringObstacleCount=count;
+ let timer=Math.max(0,(ud.mainSteeringTimer||0)-Math.max(0,dt));
+ if(count===0){ud.mainSteeringEncounter=false;ud.mainSteeringLastCount=0;ud.mainSteeringLockedYaw=null;}
+ else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;ud.mainSteeringLastCount=count;timer=count*.24;}
+ else if(count>(ud.mainSteeringLastCount||0)&&Number.isFinite(ud.mainSteeringLockedYaw)){timer+= (count-(ud.mainSteeringLastCount||0))*.24;ud.mainSteeringLastCount=count;}
+ ud.mainSteeringTimer=timer;
+ if(ud.mainSteeringEncounter&&timer<=0&&count>0){ud.mainSteeringLockedYaw=null;const previous=monsterSteerYaw??heading,turn=delta(targetYaw-previous),maxTurn=Math.max(0,dt)*1.8,smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);monsterSteerYaw=smoothed;ud.mainSteeringMode='direct-chase';return smoothed;}
+ if(Number.isFinite(ud.mainSteeringLockedYaw)&&timer>0){const previous=monsterSteerYaw??heading,turn=delta(ud.mainSteeringLockedYaw-previous),maxTurn=Math.max(0,dt)*2.4,smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);monsterSteerYaw=smoothed;ud.mainSteeringMode='locked-detour';return smoothed;}
  const arcDegrees=count*5,arcWidth=THREE.MathUtils.degToRad(arcDegrees);
  actor.userData.screenSteeringArcDegrees=arcDegrees;
  if(!count){
@@ -109,6 +116,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  const probe=Math.max(1.8,Math.min(3.6,speed*Math.max(dt,.016)*3));
  const test=yaw=>monsterMoveClear(p.x+Math.sin(yaw)*probe,p.z+Math.cos(yaw)*probe,radius,bodyHeight,p.x,p.z);
  if(test(preferred)){
+  if(ud.mainSteeringEncounter&&timer>0&&!Number.isFinite(ud.mainSteeringLockedYaw)){ud.mainSteeringLockedYaw=preferred;ud.mainSteeringMode='locked-detour';}
   const previous=monsterSteerYaw??heading;
   const turn=delta(preferred-previous);
   const maxTurn=Math.max(0,dt)*2.4;
@@ -142,6 +150,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
   monsterSteerYaw=smoothed;
   return smoothed;
  }
+ if(ud.mainSteeringEncounter&&timer>0&&!Number.isFinite(ud.mainSteeringLockedYaw)){ud.mainSteeringLockedYaw=ranked[0].yaw;ud.mainSteeringMode='locked-detour';}
  const previous=monsterSteerYaw??heading;
  const turn=delta(ranked[0].yaw-previous),maxTurn=Math.max(0,dt)*2.4;
  const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
