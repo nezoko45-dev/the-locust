@@ -58,16 +58,24 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
 }
 const locustNavRaycaster=new THREE.Raycaster();
 function locustNavigationRayClear(actor,yaw,distance,radius=.82){
- const p=actor.position,originY=p.y+.85,dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
- const origin=new THREE.Vector3(p.x,originY,p.z),right=new THREE.Vector3(dir.z,0,-dir.x);
+ const p=actor.position,dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+ const origin=new THREE.Vector3(p.x,p.y+1.05,p.z);
  const chunksNear=world.children.filter(g=>g.userData?.colliders&&Math.hypot(g.position.x+CHUNK*.5-p.x,g.position.z+CHUNK*.5-p.z)<distance+CHUNK*.8);
- for(const offset of [-radius*.72,0,radius*.72]){
-  const rayOrigin=origin.clone().addScaledVector(right,offset);
-  locustNavRaycaster.set(rayOrigin,dir);locustNavRaycaster.near=.04;locustNavRaycaster.far=distance;
-  const hits=locustNavRaycaster.intersectObjects(chunksNear,true);
-  if(hits.some(hit=>hit.object.isMesh&&hit.point.y>=p.y+.08&&hit.point.y<=p.y+2.8))return false;
+ // A center ray detects the actual forward obstruction. Side clearance is
+ // handled by the body sweep, so one grazing branch cannot reject every route.
+ locustNavRaycaster.set(origin,dir);locustNavRaycaster.near=.08;locustNavRaycaster.far=distance;
+ const hits=locustNavRaycaster.intersectObjects(chunksNear,true);
+ return !hits.some(hit=>hit.object.isMesh&&hit.point.y>=p.y+.12&&hit.point.y<=p.y+2.65);
+}
+function locustFindRayDetour(actor,baseYaw,radius,bodyHeight,probe){
+ const offsets=[15,-15,30,-30,45,-45,60,-60,80,-80,100,-100,125,-125,150,-150,170,-170];
+ for(const degrees of offsets){
+  const candidate=baseYaw+THREE.MathUtils.degToRad(degrees);
+  if(!locustNavigationRayClear(actor,candidate,probe,radius))continue;
+  const p=actor.position;
+  if(monsterMoveClear(p.x+Math.sin(candidate)*probe,p.z+Math.cos(candidate)*probe,radius,bodyHeight,p.x,p.z))return candidate;
  }
- return true;
+ return null;
 }
 function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
  const p=actor.position,heading=actor.rotation.y,delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -100,9 +108,16 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  actor.userData.screenSteeringArcDegrees=arcDegrees;
  if(!count){
   actor.userData.screenSteeringArcDegrees=0;
-  const previous=monsterSteerYaw??heading;
-  const turn=delta(targetYaw-previous);
-  const maxTurn=Math.max(0,dt)*1.8; // Limit rotation to about 103 degrees/second.
+  const probe=Math.max(2.2,Math.min(3.8,speed*Math.max(dt,.016)*3.4));
+  let desired=targetYaw;
+  const p=actor.position;
+  const directClear=locustNavigationRayClear(actor,targetYaw,probe,radius)&&monsterMoveClear(p.x+Math.sin(targetYaw)*probe,p.z+Math.cos(targetYaw)*probe,radius,bodyHeight,p.x,p.z);
+  if(!directClear){
+   const detour=locustFindRayDetour(actor,targetYaw,radius,bodyHeight,probe);
+   if(detour!==null){desired=detour;ud.mainSteeringMode='raycast-detour';}
+   else{desired=heading;ud.mainSteeringMode='raycast-blocked';}
+  }else ud.mainSteeringMode='direct-chase';
+  const previous=monsterSteerYaw??heading,turn=delta(desired-previous),maxTurn=Math.max(0,dt)*2.4;
   const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
   monsterSteerYaw=smoothed;
   return smoothed;
@@ -127,7 +142,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  const vectorDelta=THREE.MathUtils.clamp(delta(vectorYaw-targetYaw),-arcWidth,arcWidth);
  const preferred=targetYaw+vectorDelta;
  const probe=Math.max(1.8,Math.min(3.6,speed*Math.max(dt,.016)*3));
- const test=yaw=>monsterMoveClear(p.x+Math.sin(yaw)*probe,p.z+Math.cos(yaw)*probe,radius,bodyHeight,p.x,p.z)&&locustNavigationRayClear(actor,yaw,probe,radius);
+ const test=yaw=>locustNavigationRayClear(actor,yaw,probe,radius)&&monsterMoveClear(p.x+Math.sin(yaw)*probe,p.z+Math.cos(yaw)*probe,radius,bodyHeight,p.x,p.z);
  if(test(preferred)){
   if(ud.mainSteeringEncounter&&timer>0&&!Number.isFinite(ud.mainSteeringLockedYaw)){ud.mainSteeringLockedYaw=preferred;ud.mainSteeringMode='locked-detour';}
   const previous=monsterSteerYaw??heading;
@@ -155,13 +170,12 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  }
  ranked.sort((a,b)=>a.score-b.score);
  if(!ranked.length){
-  const fallback=test(targetYaw)?targetYaw:heading;
-  const previous=monsterSteerYaw??heading;
-  const turn=delta(fallback-previous);
-  const maxTurn=Math.max(0,dt)*1.8;
+  const detour=locustFindRayDetour(actor,targetYaw,radius,bodyHeight,probe);
+  const fallback=detour!==null?detour:(test(targetYaw)?targetYaw:heading);
+  if(detour!==null&&ud.mainSteeringEncounter&&timer>0){ud.mainSteeringLockedYaw=detour;ud.mainSteeringMode='locked-detour';}
+  const previous=monsterSteerYaw??heading,turn=delta(fallback-previous),maxTurn=Math.max(0,dt)*2.4;
   const smoothed=previous+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
-  monsterSteerYaw=smoothed;
-  return smoothed;
+  monsterSteerYaw=smoothed;return smoothed;
  }
  if(ud.mainSteeringEncounter&&timer>0&&!Number.isFinite(ud.mainSteeringLockedYaw)){ud.mainSteeringLockedYaw=ranked[0].yaw;ud.mainSteeringMode='locked-detour';}
  const previous=monsterSteerYaw??heading;
