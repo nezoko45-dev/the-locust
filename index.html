@@ -56,82 +56,43 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
   for(let i=1;i<=steps;i++){const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t,d=pointSegmentDistanceSq(px,pz,o);if(startInside){if(d+0.0004<previous)return false;previous=d}else if(d<limit*limit)return false}
  }return true
 }
-function screenGapHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
- const heading=actor.rotation.y,delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
- const cam=new THREE.PerspectiveCamera(60,1.5,.1,34);
- cam.position.set(actor.position.x,actor.position.y+1.25,actor.position.z);
- // Camera forward must match the monster's movement heading (Three.js looks down -Z).
- cam.rotation.set(-.08,heading,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
- const half=Math.tan(THREE.MathUtils.degToRad(30))*cam.aspect,blocked=[];
- for(const o of nearbyObstacles(actor.position.x,actor.position.z,34)){
-  const y=actor.position.y+Math.min(bodyHeight*.65,Math.max(.3,(o.yMin+o.yMax)*.5));
-  const a=cam.worldToLocal(new THREE.Vector3(o.ax,y,o.az)),b=cam.worldToLocal(new THREE.Vector3(o.bx,y,o.bz));
-  const da=-a.z,db=-b.z,nearest=Math.min(da,db);
-  if(nearest<=.15||Math.max(da,db)>30)continue;
-  const xa=a.x/(Math.max(.15,da)*half),xb=b.x/(Math.max(.15,db)*half),pad=o.r/(nearest*half);
-  const min=Math.min(xa,xb)-pad,max=Math.max(xa,xb)+pad;
-  if(max>-1&&min<1)blocked.push({min:THREE.MathUtils.clamp(min,-1,1),max:THREE.MathUtils.clamp(max,-1,1)});
+function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
+ const p=actor.position,heading=actor.rotation.y,delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
+ const cam=actor.screenSteeringCamera||(actor.screenSteeringCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
+ cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=40;
+ cam.position.set(p.x,p.y+1.25,p.z);cam.rotation.set(-.08,heading+Math.PI,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+ const tanHalf=Math.tan(THREE.MathUtils.degToRad(cam.fov*.5)),horizontalHalf=Math.atan(tanHalf*cam.aspect);
+ const targetScreen=THREE.MathUtils.clamp(Math.tan(THREE.MathUtils.clamp(delta(targetYaw-heading),-1.42,1.42))/Math.tan(horizontalHalf),-1,1);
+ const projected=[];
+ for(const o of nearbyObstacles(p.x,p.z,34)){
+  if(o.yMin>bodyHeight||o.yMax<.05)continue;
+  const y0=Math.max(p.y+.1,o.yMin),y1=Math.min(p.y+bodyHeight,o.yMax);
+  let left=Infinity,right=-Infinity,near=Infinity;
+  for(const x of [o.ax-o.r,o.ax+o.r,o.bx-o.r,o.bx+o.r])for(const y of [y0,y1])for(const z of [o.az-o.r,o.az+o.r,o.bz-o.r,o.bz+o.r]){
+   const v=cam.worldToLocal(new THREE.Vector3(x,y,z)),depth=-v.z;if(depth<=.12)continue;
+   const sx=v.x/(depth*tanHalf*cam.aspect);left=Math.min(left,sx);right=Math.max(right,sx);near=Math.min(near,depth);
+  }
+  if(Number.isFinite(left)&&right>=-1.1&&left<=1.1&&near<34)projected.push({min:Math.max(-1.1,left),max:Math.min(1.1,right),depth:near});
  }
- blocked.sort((a,b)=>a.min-b.min);const merged=[];
- for(const b of blocked){const last=merged[merged.length-1];if(last&&b.min<=last.max+.025)last.max=Math.max(last.max,b.max);else merged.push({...b})}
- const gaps=[];let cursor=-1;for(const b of merged){if(b.min-cursor>.06)gaps.push({min:cursor,max:b.min});cursor=Math.max(cursor,b.max)}if(1-cursor>.06)gaps.push({min:cursor,max:1});
- const probe=Math.max(2.8,Math.min(4.2,speed*dt*4)),candidates=[];
- // Evaluate a full circle so a target outside the camera view never causes endless escape turning.
- for(let i=0;i<36;i++){
-  const yaw=heading+i*Math.PI/18,nx=actor.position.x+Math.sin(yaw)*probe,nz=actor.position.z+Math.cos(yaw)*probe;
-  if(!bodyClear(nx,nz,radius,bodyHeight,actor.position.x,actor.position.z))continue;
-  const rel=delta(yaw-heading),screenX=Math.tan(rel)/half;
-  const visible=Math.abs(rel)<Math.PI/2&&Math.abs(screenX)<1;
-  const inGap=visible&&gaps.some(g=>screenX>g.min+.035&&screenX<g.max-.035);
+ const probe=Math.max(1.8,Math.min(3.6,speed*Math.max(dt,.016)*3)),ranked=[];
+ for(let i=0;i<=32;i++){
+  const screenX=-.96+i*(1.92/32),yaw=heading+Math.atan(screenX*Math.tan(horizontalHalf));
+  const nx=p.x+Math.sin(yaw)*probe,nz=p.z+Math.cos(yaw)*probe;
+  if(!monsterMoveClear(nx,nz,radius,bodyHeight,p.x,p.z))continue;
+  let obstacleCost=0,clearance=1.1;
+  for(const o of projected){
+   const edge=screenX<o.min?o.min-screenX:screenX>o.max?screenX-o.max:0;clearance=Math.min(clearance,edge);
+   const margin=.05+Math.min(.18,.8/Math.max(1,o.depth));
+   if(edge<margin)obstacleCost+=(1-edge/margin)*(o.depth<5?2.7:o.depth<12?1.8:1);
+  }
   const targetError=Math.abs(delta(yaw-targetYaw)),turnError=Math.abs(delta(yaw-heading));
-  // Strongly prefer progress toward the player; use projected gaps to reject blocked forward lanes.
-  let score=targetError+turnError*.12;
-  // Penalize sudden lane changes so adjacent frames keep the same clear corridor.
-  if(monsterSteerYaw!==null)score+=Math.abs(delta(yaw-monsterSteerYaw))*.9;
-  if(visible&&!inGap)score+=1.35;
-  if(!visible)score+=.35;
-  candidates.push({yaw,score,progress:Math.cos(delta(yaw-targetYaw))});
+  const persistence=monsterSteerYaw===null?0:Math.abs(delta(yaw-monsterSteerYaw))*.12;
+  ranked.push({yaw,score:targetError*2.3+obstacleCost-clearance*.035+turnError*.025+persistence});
  }
- if(!candidates.length){
-  // Emergency 360-degree escape: test short, medium, then longer steps.
-  let escape=null;
-  for(const distance of [1.0,1.8,2.8,4.0]){
-   for(let i=0;i<72;i++){
-    const candidateYaw=heading+i*Math.PI/36;
-    const nx=actor.position.x+Math.sin(candidateYaw)*distance,nz=actor.position.z+Math.cos(candidateYaw)*distance;
-    if(!bodyClear(nx,nz,radius,bodyHeight,actor.position.x,actor.position.z))continue;
-    const targetError=Math.abs(delta(candidateYaw-targetYaw));
-    const turnError=Math.abs(delta(candidateYaw-heading));
-    const score=targetError+turnError*.16;
-    if(!escape||score<escape.score)escape={yaw:candidateYaw,score};
-   }
-   if(escape)break;
-  }
-  if(escape){monsterSteerYaw=escape.yaw;return escape.yaw;}
-  return heading; // Completely enclosed: hold position rather than ram a wall.
- }
- candidates.sort((a,b)=>a.score-b.score);
- // Hold the current corridor unless a materially better route is available.
- const best=candidates[0].yaw;monsterSteerYaw=best;return best;
+ if(!ranked.length)for(let i=0;i<24;i++){const yaw=heading+i*Math.PI/12,nx=p.x+Math.sin(yaw)*probe,nz=p.z+Math.cos(yaw)*probe;if(monsterMoveClear(nx,nz,radius,bodyHeight,p.x,p.z))ranked.push({yaw,score:Math.abs(delta(yaw-targetYaw))*2.3})}
+ ranked.sort((a,b)=>a.score-b.score);if(!ranked.length)return heading;monsterSteerYaw=ranked[0].yaw;return ranked[0].yaw;
 }
-function findMonsterEscape(targetYaw){
- const heading=monster.rotation.y,delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
- let best=null;
- // Recovery is a short relocation, not a player-death side effect: find a genuinely clear
- // pocket around the Locust, even when it is already intersecting several tree colliders.
- for(const distance of [1.5,2.2,3,4,5.5,7,9,12,15]){
-  for(let i=0;i<180;i++){
-   const a=i*Math.PI/90,nx=monster.position.x+Math.sin(a)*distance,nz=monster.position.z+Math.cos(a)*distance;
-   if(!bodyClear(nx,nz,.82,2.8))continue;
-   const nextDist=Math.hypot(player.x-nx,player.z-nz);
-   const progress=Math.hypot(player.x-monster.position.x,player.z-monster.position.z)-nextDist;
-   const score=distance-progress*1.8+Math.abs(delta(a-targetYaw))*.12;
-   if(!best||score<best.score)best={x:nx,z:nz,yaw:Math.atan2(player.x-nx,player.z-nz),score,distance};
-  }
-  if(best)break;
- }
- return best;
-}
+
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
  if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return}
@@ -140,16 +101,16 @@ function updateMonster(dt,t){
  else{
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z,oldYaw=monster.rotation.y;
-  const step=Math.min(speed*dt,Math.max(0,dist-1.1)),preferred=screenGapHeading(monster,targetYaw,.82,2.8,dt,speed);
+  const step=Math.min(speed*dt,Math.max(0,dist-1.1)),preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
   const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));let best=null;
-  if(step>0)for(let i=0;i<180;i++){
-   const a=oldYaw+i*Math.PI/90,nx=oldX+Math.sin(a)*step,nz=oldZ+Math.cos(a)*step;
-   if(!monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ))continue;
-   const nextDist=Math.hypot(player.x-nx,player.z-nz),progress=dist-nextDist;
-   const score=-progress*2.8+Math.abs(delta(a-targetYaw))*.32+Math.abs(delta(a-preferred))*.18+Math.abs(delta(a-oldYaw))*.08;
-   if(!best||score<best.score)best={x:nx,z:nz,yaw:a,score,progress};
+  if(step>0){
+   const nx=oldX+Math.sin(preferred)*step,nz=oldZ+Math.cos(preferred)*step;
+   if(monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ)){
+    const nextDist=Math.hypot(player.x-nx,player.z-nz),progress=dist-nextDist;
+    if(progress>Math.max(.015,step*.04))best={x:nx,z:nz,yaw:preferred,progress};
+   }
   }
-  if(best&&best.progress>Math.max(.015,step*.12)){monster.position.set(best.x,0,best.z);monster.rotation.y=best.yaw;monsterSteerYaw=best.yaw;monsterStuckTime=0}
+  if(best){monster.position.set(best.x,0,best.z);monster.rotation.y=best.yaw;monsterSteerYaw=best.yaw;monsterStuckTime=0}
   else{
    monsterStuckTime+=dt;
    if(monsterStuckTime>.18){
