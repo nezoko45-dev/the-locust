@@ -56,7 +56,7 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
   for(let i=1;i<=steps;i++){const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t,d=pointSegmentDistanceSq(px,pz,o);if(startInside){if(d+0.0004<previous)return false;previous=d}else if(d<limit*limit)return false}
  }return true
 }
-function locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
+function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const p=actor.position,ud=actor.userData||(actor.userData={}),look=3.4,cam=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
  cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=40;cam.position.set(p.x,p.y+1.25,p.z);
  const clearAt=yaw=>monsterMoveClear(p.x+Math.sin(yaw)*look,p.z+Math.cos(yaw)*look,radius,bodyHeight,p.x,p.z);
@@ -69,7 +69,7 @@ function locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight,dt=1/60)
 function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
  // Direct camera-visible obstacle-ring steering: no route, trail, waypoint,
  // draw delay, or trail-following state is used.
- return locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight,dt);
+ return locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt);
 }
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
@@ -89,7 +89,7 @@ function updateMonster(dt,t){
     monsterStuckTime+=dt;monster.userData.clearSpaceScanning=true;monster.userData.clearSpaceScanYaw=preferred+dt*5.2;
    }
   }else{
-   monsterStuckTime=0;
+   monsterStuckTime=0;monster.userData.navigationMode='camera-looking-for-clear-space';
    // Hold position while the perspective camera sweeps for an open corridor.
   }
  }
