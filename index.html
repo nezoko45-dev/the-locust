@@ -103,13 +103,13 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  const probe=Math.max(2.2,Math.min(3.8,speed*Math.max(dt,.016)*3.4));
  const trail=ud.cameraTrail,goal={x:player.x,z:player.z};
  ud.cameraTrailRefresh=Math.max(0,(ud.cameraTrailRefresh||0)-Math.max(0,dt));
- const goalShift=ud.cameraTrailGoal?Math.hypot(ud.cameraTrailGoal.x-goal.x,ud.cameraTrailGoal.z-goal.z):Infinity;
- // Hold the chosen detour side while traversing it; frequent replanning made
- // the shortest corner alternate and sent the Locust ping-ponging.
- if(!ud.cameraTrailGoal||!trail?.length||(ud.cameraTrailDrawn&&goalShift>2.6&&ud.cameraTrailRefresh<=0)){
+ // Build once for this target. Player movement only updates the trail endpoint;
+ // it must not trigger another draw-wait or replace the active detour.
+ if(!ud.cameraTrailGoal||!trail?.length){
   ud.cameraTrail=buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight);
   ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.7;ud.cameraTrailDrawn=false;ud.cameraTrailReadyAt=0;
  }
+ if(ud.cameraTrail?.length)ud.cameraTrail[ud.cameraTrail.length-1]={x:goal.x,z:goal.z};
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.32)ti++;ud.cameraTrailIndex=ti;
  const wp=ud.cameraTrail[ti]||goal,trailYaw=Math.atan2(wp.x-p.x,wp.z-p.z);
  updateLocustTrailMonitor(actor,goal);
