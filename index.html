@@ -78,19 +78,19 @@ function locustFindRayDetour(actor,baseYaw,radius,bodyHeight,probe){
  return null;
 }
 function buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight){
- const p=actor.position,ud=actor.userData||(actor.userData={}),distance=Math.max(1,Math.min(34,Math.hypot(player.x-p.x,player.z-p.z)));
- const goal={x:player.x,z:player.z};
- const nearby=nearbyObstacles(p.x,p.z,distance+4);
- let blocker=null,bestT=Infinity;
- for(const o of nearby){if(o.yMin>bodyHeight||o.yMax<.05)continue;const d=pointSegmentDistanceSq(goal.x,goal.z,o);if(d<(radius+o.r+.35)**2){const t=Math.hypot(o.ax-p.x,o.az-p.z);if(t<bestT){bestT=t;blocker=o;}}}
- if(!blocker)return [{x:goal.x,z:goal.z}];
- const pad=radius+.55,corners=[
-  {x:blocker.ax-pad,z:blocker.az-pad},{x:blocker.ax-pad,z:blocker.bz+pad},
-  {x:blocker.bx+pad,z:blocker.az-pad},{x:blocker.bx+pad,z:blocker.bz+pad}
- ].sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z));
- const route=[];
- for(const c of corners){if(monsterMoveClear(c.x,c.z,radius,bodyHeight,p.x,p.z)&&monsterMoveClear(goal.x,goal.z,radius,bodyHeight,c.x,c.z)){route.push(c,goal);break;}}
- return route;
+ const p=actor.position,goal={x:player.x,z:player.z},nearby=nearbyObstacles(p.x,p.z,Math.min(38,Math.hypot(goal.x-p.x,goal.z-p.z)+8));
+ const route=[];let from={x:p.x,z:p.z};const handled=new Set();
+ const segmentHits=(o,a,b,pad)=>{for(let i=1;i<20;i++){const t=i/20,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;if(x>o.ax-pad&&x<o.bx+pad&&z>o.az-pad&&z<o.bz+pad)return true;}return false;};
+ for(let pass=0;pass<12;pass++){
+  let blocker=null,bestT=Infinity;
+  for(const o of nearby){if(handled.has(o)||o.yMin>bodyHeight||o.yMax<.05)continue;const pad=radius+o.r+.28;if(!segmentHits(o,from,goal,pad))continue;const dx=goal.x-from.x,dz=goal.z-from.z,t=((o.ax+o.bx)*.5-from.x)*dx+((o.az+o.bz)*.5-from.z)*dz;if(t>=0&&t<bestT){bestT=t;blocker=o;}}
+  if(!blocker)break;
+  const pad=radius+.58,corners=[{x:blocker.ax-pad,z:blocker.az-pad},{x:blocker.ax-pad,z:blocker.bz+pad},{x:blocker.bx+pad,z:blocker.az-pad},{x:blocker.bx+pad,z:blocker.bz+pad}];
+  let chosen=null,score=Infinity;
+  for(const c of corners){if(!monsterMoveClear(c.x,c.z,radius,bodyHeight,from.x,from.z)||segmentHits(blocker,c,goal,radius+.12))continue;const s=Math.hypot(c.x-from.x,c.z-from.z)+Math.hypot(goal.x-c.x,goal.z-c.z);if(s<score){score=s;chosen=c;}}
+  handled.add(blocker);if(!chosen)continue;route.push(chosen);from=chosen;
+ }
+ route.push(goal);return route;
 }
 function updateLocustTrailMonitor(actor,goal){
  let c=document.getElementById('locustTrailMonitor');if(!c){c=document.createElement('canvas');c.id='locustTrailMonitor';c.width=250;c.height=180;Object.assign(c.style,{position:'fixed',right:'12px',bottom:'12px',width:'250px',height:'180px',zIndex:'30',background:'#07131b',border:'1px solid #43e8f0',pointerEvents:'none'});document.body.appendChild(c);}
