@@ -60,53 +60,64 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const p=actor.position,ud=actor.userData||(actor.userData={}),look=7.5;
  const cam=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
  cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=12;cam.position.set(p.x,p.y+1.25,p.z);
- const clearAt=yaw=>monsterMoveClear(p.x+Math.sin(yaw)*look,p.z+Math.cos(yaw)*look,radius,bodyHeight,p.x,p.z);
  let scanYaw=targetYaw,scanPitch=-.08,chosenYaw=null;
- if(clearAt(targetYaw)){
+ const directClear=monsterMoveClear(p.x+Math.sin(targetYaw)*look,p.z+Math.cos(targetYaw)*look,radius,bodyHeight,p.x,p.z);
+ if(directClear){
   ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;
-  ud.clearSpaceScanOffset=0;ud.clearSpaceScanBestYaw=null;ud.clearSpaceScanBestScore=Infinity;
+  ud.clearSpaceScanCandidates=null;ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;
   chosenYaw=targetYaw;
  }else{
-  // Sweep the full horizontal area: forward, right, backward, and left.
   if(!ud.clearSpaceScanActive){
-   ud.clearSpaceScanActive=true;ud.clearSpaceScanComplete=false;ud.clearSpaceScanPhase='horizontal';
-   ud.clearSpaceScanOffset=-1.35;ud.clearSpaceScanDirection=1;
-   ud.clearSpaceScanBestYaw=null;ud.clearSpaceScanBestScore=Infinity;
-   ud.clearSpaceScanPitchProgress=0;
+   ud.clearSpaceScanActive=true;ud.clearSpaceScanComplete=false;ud.clearSpaceScanning=true;
+   // Generate world-space candidate points around nearby visible obstacle colliders.
+   const obstacles=nearbyObstacles(p.x,p.z,14)
+    .filter(o=>o.yMin<=bodyHeight&&o.yMax>=.05)
+    .map(o=>({o,d:Math.hypot((o.ax+o.bx)*.5-p.x,(o.az+o.bz)*.5-p.z)}))
+    .filter(v=>v.d<13).sort((a,b)=>a.d-b.d).slice(0,10);
+   const candidates=[];
+   for(const item of obstacles){
+    const o=item.o,cx=(o.ax+o.bx)*.5,cz=(o.az+o.bz)*.5;
+    const base=Math.atan2(cx-p.x,cz-p.z);
+    for(let k=0;k<8;k++){
+     const ang=base+k*Math.PI/4,dist=o.r+radius+1.15;
+     const x=cx+Math.sin(ang)*dist,z=cz+Math.cos(ang)*dist;
+     const travel=Math.hypot(x-p.x,z-p.z);
+     if(travel<1.4||travel>12)continue;
+     if(!monsterMoveClear(x,z,radius,bodyHeight,p.x,p.z))continue;
+     const heading=Math.atan2(x-p.x,z-p.z);
+     const targetBias=Math.abs(Math.atan2(Math.sin(heading-targetYaw),Math.cos(heading-targetYaw)));
+     const score=travel+targetBias*3.2;
+     if(!candidates.some(c=>Math.hypot(c.x-x,c.z-z)<1.0))candidates.push({x,z,heading,score});
+    }
+   }
+   candidates.sort((a,b)=>a.score-b.score);
+   ud.clearSpaceScanCandidates=candidates.slice(0,24);
+   ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;ud.clearSpaceScanCandidateTimer=0;
   }
-  if(!ud.clearSpaceScanComplete){
-   ud.clearSpaceScanning=true;
-   const step=Math.max(1/120,dt)*2.8;
-   if(ud.clearSpaceScanPhase==='horizontal'){
-    const limit=1.35;
-    ud.clearSpaceScanOffset+=step*ud.clearSpaceScanDirection;
-    if(ud.clearSpaceScanOffset>=limit){
-     ud.clearSpaceScanOffset=limit;ud.clearSpaceScanDirection=-1;
-    }else if(ud.clearSpaceScanOffset<=-limit){
-     ud.clearSpaceScanOffset=-limit;
-     ud.clearSpaceScanPhase='vertical';ud.clearSpaceScanPitchProgress=0;
+  const candidates=ud.clearSpaceScanCandidates||[];
+  if(ud.clearSpaceScanIndex<candidates.length){
+   const c=candidates[ud.clearSpaceScanIndex];
+   const candidateYaw=Math.atan2(c.x-p.x,c.z-p.z);
+   // Camera deliberately looks at each candidate point, rather than sweeping arbitrary angles.
+   scanYaw=candidateYaw;
+   scanPitch=-.08;
+   ud.clearSpaceScanCandidateTimer=(ud.clearSpaceScanCandidateTimer||0)+Math.max(1/120,dt);
+   if(ud.clearSpaceScanCandidateTimer>=.22){
+    if(monsterMoveClear(c.x,c.z,radius,bodyHeight,p.x,p.z)&&(!ud.clearSpaceScanBest||c.score<ud.clearSpaceScanBest.score)){
+     ud.clearSpaceScanBest=c;
     }
-    scanYaw=targetYaw+ud.clearSpaceScanOffset;
-    scanPitch=-.08;
-    if(clearAt(scanYaw)){
-     const score=Math.abs(ud.clearSpaceScanOffset);
-     if(score<ud.clearSpaceScanBestScore){ud.clearSpaceScanBestScore=score;ud.clearSpaceScanBestYaw=scanYaw;}
-    }
-   }else{
-    // After left-right-left, hold the camera forward and look up, then down.
-    scanYaw=targetYaw;
-    ud.clearSpaceScanPitchProgress=Math.min(1,ud.clearSpaceScanPitchProgress+step/1.3);
-    const p=ud.clearSpaceScanPitchProgress;
-    scanPitch=p<.5?-.08+(p/.5)*.72:.64-((p-.5)/.5)*1.44;
-    if(p>=1){ud.clearSpaceScanComplete=true;ud.clearSpaceScanning=false;scanPitch=-.08;}
+    ud.clearSpaceScanCandidateTimer=0;
+    ud.clearSpaceScanIndex++;
    }
   }else{
-   const route=ud.clearSpaceScanBestYaw;
-   if(Number.isFinite(route)&&clearAt(route)){chosenYaw=route;scanYaw=route;scanPitch=-.08;}
-   else{
+   const best=ud.clearSpaceScanBest;
+   if(best&&monsterMoveClear(best.x,best.z,radius,bodyHeight,p.x,p.z)){
+    chosenYaw=best.heading;scanYaw=best.heading;ud.clearSpaceScanComplete=true;ud.clearSpaceScanning=false;
+   }else{
+    // No usable candidate: regenerate on the next scan cycle.
     ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;
-    ud.clearSpaceScanBestYaw=null;ud.clearSpaceScanOffset=-1.35;ud.clearSpaceScanDirection=1;ud.clearSpaceScanPhase='horizontal';ud.clearSpaceScanPitchProgress=0;
-    ud.clearSpaceScanning=true;scanYaw=targetYaw-Math.PI;scanPitch=-.08;
+    ud.clearSpaceScanCandidates=null;ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;
+    ud.clearSpaceScanning=true;
    }
   }
  }
