@@ -56,57 +56,20 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
   for(let i=1;i<=steps;i++){const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t,d=pointSegmentDistanceSq(px,pz,o);if(startInside){if(d+0.0004<previous)return false;previous=d}else if(d<limit*limit)return false}
  }return true
 }
-function locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight){
- const p=actor.position,ud=actor.userData||(actor.userData={}),goal={x:player.x,z:player.z};
- const cam=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
- cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=40;cam.position.set(p.x,p.y+1.25,p.z);cam.rotation.set(-.08,targetYaw+Math.PI,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
- const projected=new THREE.Vector3(),obstacles=nearbyObstacles(p.x,p.z,34);let bestYaw=targetYaw,bestScore=Infinity;
- let gizmoGroup=ud.candidateGizmoGroup;
- if(!gizmoGroup){gizmoGroup=new THREE.Group();gizmoGroup.name='LocustCandidateGizmos';gizmoGroup.visible=candidateGizmosEnabled;scene.add(gizmoGroup);ud.candidateGizmoGroup=gizmoGroup}
- const gizmoPositions=[],gizmoColors=[];
- for(const o of obstacles){
-  if(o.yMin>bodyHeight||o.yMax<.05)continue;
-  // Only generate candidates for obstacles actually inside the Locust's view.
-  projected.set((o.ax+o.bx)*.5,Math.max(.5,Math.min(bodyHeight,(o.yMin+o.yMax)*.5)),(o.az+o.bz)*.5).project(cam);
-  if(projected.z < -1 || projected.z > 1 || Math.abs(projected.x)>1 || Math.abs(projected.y)>1)continue;
-  const dx=o.bx-o.ax,dz=o.bz-o.az,len=Math.hypot(dx,dz);
-  const pad=radius+o.r+.48;
-  // A candidate ring is sampled all the way around each visible collider.
-  // Long branches/logs get several rings along their length, not just one
-  // candidate at the collider midpoint.
-  const alongSamples=len>.65?[-.5,0,.5]:[0];
-  const angleCount=16;
-  for(const along of alongSamples){
-   const cx=(o.ax+o.bx)*.5+(len>1e-8?dx/len*along*len:0);
-   const cz=(o.az+o.bz)*.5+(len>1e-8?dz/len*along*len:0);
-   for(let i=0;i<angleCount;i++){
-    const a=(i/angleCount)*Math.PI*2;
-    const x=cx+Math.cos(a)*pad,z=cz+Math.sin(a)*pad;
-    const clear=monsterMoveClear(x,z,radius,bodyHeight,p.x,p.z);
-    gizmoPositions.push(x,.16,z);gizmoColors.push(clear?0.15:1,clear?1:0.12,clear?0.28:0.12);
-    if(!clear)continue;
-    const candidateYaw=Math.atan2(x-p.x,z-p.z),head=Math.hypot(x-p.x,z-p.z),tail=Math.hypot(goal.x-x,goal.z-z),turn=Math.atan2(Math.sin(candidateYaw-targetYaw),Math.cos(candidateYaw-targetYaw));
-    const score=head+tail*1.08+turn*turn*.18;
-    if(score<bestScore){bestScore=score;bestYaw=candidateYaw;}
-   }
-  }
- }
- const oldPoints=gizmoGroup.children[0];
- if(oldPoints){gizmoGroup.remove(oldPoints);oldPoints.geometry.dispose();oldPoints.material.dispose()}
- if(gizmoPositions.length){
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(gizmoPositions,3));
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(gizmoColors,3));
-  const points=new THREE.Points(geometry,new THREE.PointsMaterial({size:.22,vertexColors:true,sizeAttenuation:true,depthTest:false}));
-  points.renderOrder=999;gizmoGroup.add(points);
- }
- gizmoGroup.visible=candidateGizmosEnabled;
- return bestYaw;
+function locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
+ const p=actor.position,ud=actor.userData||(actor.userData={}),look=3.4,cam=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
+ cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=40;cam.position.set(p.x,p.y+1.25,p.z);
+ const clearAt=yaw=>monsterMoveClear(p.x+Math.sin(yaw)*look,p.z+Math.cos(yaw)*look,radius,bodyHeight,p.x,p.z);
+ let scanYaw=Number.isFinite(ud.clearSpaceScanYaw)?ud.clearSpaceScanYaw:targetYaw;
+ if(clearAt(targetYaw)){scanYaw=targetYaw;ud.clearSpaceScanning=false;}
+ else if(!clearAt(scanYaw)){ud.clearSpaceScanning=true;scanYaw+=Math.max(1/120,dt)*5.2;if(scanYaw-targetYaw>Math.PI*2)scanYaw=targetYaw;for(let i=0;i<3&&!clearAt(scanYaw);i++)scanYaw+=Math.max(1/120,dt)*5.2;}
+ cam.rotation.set(-.08,scanYaw+Math.PI,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);ud.clearSpaceScanYaw=scanYaw;
+ return clearAt(scanYaw)?scanYaw:null;
 }
 function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
  // Direct camera-visible obstacle-ring steering: no route, trail, waypoint,
  // draw delay, or trail-following state is used.
- return locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight);
+ return locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight,dt);
 }
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
