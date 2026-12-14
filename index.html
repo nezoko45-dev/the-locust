@@ -59,12 +59,14 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
 function buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight){
  const p=actor.position,goal={x:player.x,z:player.z},nearby=nearbyObstacles(p.x,p.z,Math.min(38,Math.hypot(goal.x-p.x,goal.z-p.z)+8));
  const route=[];let from={x:p.x,z:p.z};const handled=new Set();
- const segmentHits=(o,a,b,pad)=>{for(let i=1;i<20;i++){const t=i/20,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;if(x>o.ax-pad&&x<o.bx+pad&&z>o.az-pad&&z<o.bz+pad)return true;}return false;};
+ // Test the route against each collider's actual segment/capsule. Do not
+ // assume ax<=bx or az<=bz: diagonal branches are stored in either direction.
+ const segmentHits=(o,a,b,pad)=>{const length=Math.hypot(b.x-a.x,b.z-a.z),steps=Math.max(8,Math.ceil(length/.18));for(let i=0;i<=steps;i++){const t=i/steps,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;if(pointSegmentDistanceSq(x,z,o)<pad*pad)return true;}return false;};
  for(let pass=0;pass<12;pass++){
   let blocker=null,bestT=Infinity;
   for(const o of nearby){if(handled.has(o)||o.yMin>bodyHeight||o.yMax<.05)continue;const pad=radius+o.r+.28;if(!segmentHits(o,from,goal,pad))continue;const dx=goal.x-from.x,dz=goal.z-from.z,t=((o.ax+o.bx)*.5-from.x)*dx+((o.az+o.bz)*.5-from.z)*dz;if(t>=0&&t<bestT){bestT=t;blocker=o;}}
   if(!blocker)break;
-  const pad=radius+.58,corners=[{x:blocker.ax-pad,z:blocker.az-pad},{x:blocker.ax-pad,z:blocker.bz+pad},{x:blocker.bx+pad,z:blocker.az-pad},{x:blocker.bx+pad,z:blocker.bz+pad}];
+  const pad=radius+blocker.r+.48,minX=Math.min(blocker.ax,blocker.bx),maxX=Math.max(blocker.ax,blocker.bx),minZ=Math.min(blocker.az,blocker.bz),maxZ=Math.max(blocker.az,blocker.bz),corners=[{x:minX-pad,z:minZ-pad},{x:minX-pad,z:maxZ+pad},{x:maxX+pad,z:minZ-pad},{x:maxX+pad,z:maxZ+pad}];
   let chosen=null,score=Infinity;
   for(const c of corners){if(!monsterMoveClear(c.x,c.z,radius,bodyHeight,from.x,from.z)||segmentHits(blocker,c,goal,radius+.12))continue;const s=Math.hypot(c.x-from.x,c.z-from.z)+Math.hypot(goal.x-c.x,goal.z-c.z);if(s<score){score=s;chosen=c;}}
   handled.add(blocker);if(!chosen)continue;route.push(chosen);from=chosen;
