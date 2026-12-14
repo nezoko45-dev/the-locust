@@ -80,6 +80,25 @@ function updateLocustTrailMonitor(actor,goal){
  for(const o of nearbyObstacles(x,z,18)){ctx.fillStyle='#596873';ctx.fillRect(sx(o.ax),sy(o.az),(o.bx-o.ax)*scale,(o.bz-o.az)*scale);}
  const path=actor.userData.cameraTrail||[];ctx.strokeStyle='#35f2ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(125,90);for(const p of path)ctx.lineTo(sx(p.x),sy(p.z));ctx.stroke();ctx.fillStyle='white';ctx.beginPath();ctx.arc(125,90,4,0,7);ctx.fill();ctx.fillStyle='#35f2ff';ctx.font='10px sans-serif';ctx.fillText('TOP-DOWN CAMERA · TRAIL',7,13);
 }
+function locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight){
+ const p=actor.position,ud=actor.userData||(actor.userData={}),goal={x:player.x,z:player.z};
+ const cam=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
+ cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=40;cam.position.set(p.x,p.y+1.25,p.z);cam.rotation.set(-.08,targetYaw+Math.PI,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+ const projected=new THREE.Vector3(),obstacles=nearbyObstacles(p.x,p.z,34);let bestYaw=targetYaw,bestScore=Infinity;
+ for(const o of obstacles){
+  if(o.yMin>bodyHeight||o.yMax<.05)continue;
+  projected.set((o.ax+o.bx)*.5,Math.max(.5,Math.min(bodyHeight,(o.yMin+o.yMax)*.5)),(o.az+o.bz)*.5).project(cam);
+  if(projected.z < -1 || projected.z > 1 || Math.abs(projected.x)>1 || Math.abs(projected.y)>1)continue;
+  const dx=o.bx-o.ax,dz=o.bz-o.az,len=Math.hypot(dx,dz)||1,nx=-dz/len,nz=dx/len,midX=(o.ax+o.bx)*.5,midZ=(o.az+o.bz)*.5,pad=radius+o.r+.72;
+  for(const side of [-1,1])for(const along of [-.45,0,.45]){
+   const x=midX+dx/len*along*len+nx*pad*side,z=midZ+dz/len*along*len+nz*pad*side;
+   if(!monsterMoveClear(x,z,radius,bodyHeight,p.x,p.z))continue;
+   const yaw=Math.atan2(x-p.x,z-p.z),head=Math.hypot(x-p.x,z-p.z),tail=Math.hypot(goal.x-x,goal.z-z),turn=Math.atan2(Math.sin(yaw-targetYaw),Math.cos(yaw-targetYaw));
+   const score=head+tail*1.08+turn*turn*.18;if(score<bestScore){bestScore=score;bestYaw=yaw;}
+  }
+ }
+ return bestYaw;
+}
 function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
  const p=actor.position,heading=actor.rotation.y,ud=actor.userData||(actor.userData={});
  const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -116,7 +135,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
   if(!ud.cameraTrailDrawn){ud.cameraTrailReadyAt=ud.cameraTrailReadyAt||performance.now()+700;if(performance.now()<ud.cameraTrailReadyAt)return Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;ud.cameraTrailDrawn=true;}
  // The trail waypoint is the sole navigation heading. Screen-count locks and
  // alternate-heading selection used to pull the Locust away from its drawn trail.
- const desired=trailYaw;
+ const desired=locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight);
  // Move along the exact waypoint bearing. Turning the travel vector toward
  // the model's previous heading made it cut across the cyan path.
  monsterSteerYaw=desired;return desired;
