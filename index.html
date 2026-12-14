@@ -106,9 +106,10 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  const goalShift=ud.cameraTrailGoal?Math.hypot(ud.cameraTrailGoal.x-goal.x,ud.cameraTrailGoal.z-goal.z):Infinity;
  // Hold the chosen detour side while traversing it; frequent replanning made
  // the shortest corner alternate and sent the Locust ping-ponging.
- if(!ud.cameraTrailGoal||!trail?.length||(goalShift>2.6&&ud.cameraTrailRefresh<=0)){
+ if(!ud.cameraTrailGoal||!trail?.length||(ud.cameraTrailDrawn&&goalShift>2.6&&ud.cameraTrailRefresh<=0)){
+  const wasDrawn=!!ud.cameraTrailDrawn;
   ud.cameraTrail=buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight);
-  ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.7;ud.cameraTrailDrawn=false;ud.cameraTrailReadyAt=0;
+  ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.7;ud.cameraTrailDrawn=wasDrawn;ud.cameraTrailReadyAt=0;
  }
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.32)ti++;ud.cameraTrailIndex=ti;
  const wp=ud.cameraTrail[ti]||goal,trailYaw=Math.atan2(wp.x-p.x,wp.z-p.z);
