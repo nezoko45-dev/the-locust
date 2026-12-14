@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x07100c);scene.fog=new THREE.FogExp2(0x07100c,.019);
 const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.08,260);camera.position.set(0,1.7,0);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.appendChild(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:false});renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0x9aaa9a,0x10150f,1.0));
 const moon=new THREE.DirectionalLight(0x9eafaa,1.0);moon.position.set(-35,55,20);moon.castShadow=true;moon.shadow.mapSize.set(1024,1024);scene.add(moon);
 const flashlight=new THREE.SpotLight(0xdce8d6,0,34,Math.PI/7,.42,1.4);flashlight.position.set(0,0,0);flashlight.target.position.set(0,0,-1);camera.add(flashlight,flashlight.target);scene.add(camera);
