@@ -57,35 +57,53 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
  }return true
 }
 function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
- const p=actor.position,ud=actor.userData||(actor.userData={}),look=3.4,cam=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
+ const p=actor.position,ud=actor.userData||(actor.userData={}),look=7.5,limit=1.35;
+ const cam=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
  cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=12;cam.position.set(p.x,p.y+1.25,p.z);
  const clearAt=yaw=>monsterMoveClear(p.x+Math.sin(yaw)*look,p.z+Math.cos(yaw)*look,radius,bodyHeight,p.x,p.z);
  let scanYaw=targetYaw,chosenYaw=null;
- if(clearAt(targetYaw)){
-  ud.clearSpaceScanning=false;ud.clearSpaceScanOffset=0;ud.clearSpaceScanSide=1;chosenYaw=targetYaw;
+ const directClear=clearAt(targetYaw);
+ if(directClear){
+  ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;
+  ud.clearSpaceScanOffset=0;ud.clearSpaceScanBestYaw=null;ud.clearSpaceScanBestScore=Infinity;
+  chosenYaw=targetYaw;
  }else{
-  ud.clearSpaceScanning=true;
-  const scanStep=Math.max(1/120,dt)*2.8,limit=1.35;
-  let offset=Number.isFinite(ud.clearSpaceScanOffset)?ud.clearSpaceScanOffset:0;
-  let side=ud.clearSpaceScanSide===-1?-1:1;
-  offset+=side*scanStep;
-  if(offset>=limit){offset=limit;side=-1}else if(offset<=-limit){offset=-limit;side=1}
-  ud.clearSpaceScanOffset=offset;ud.clearSpaceScanSide=side;
-  scanYaw=targetYaw+offset;
-  if(clearAt(scanYaw))chosenYaw=scanYaw;
-  else{
-   for(let i=1;i<=4;i++){
-    const probe=scanYaw+side*scanStep*i;
-    if(Math.abs(probe-targetYaw)<=limit&&clearAt(probe)){chosenYaw=probe;break}
+  // Once an obstacle is detected, stop the Locust and make a complete,
+  // visible left-to-right camera sweep before choosing a direction.
+  if(!ud.clearSpaceScanActive){
+   ud.clearSpaceScanActive=true;ud.clearSpaceScanComplete=false;
+   ud.clearSpaceScanOffset=-limit;ud.clearSpaceScanBestYaw=null;ud.clearSpaceScanBestScore=Infinity;
+  }
+  if(!ud.clearSpaceScanComplete){
+   ud.clearSpaceScanning=true;
+   const scanStep=Math.max(1/120,dt)*2.8;
+   ud.clearSpaceScanOffset=Math.min(limit,ud.clearSpaceScanOffset+scanStep);
+   scanYaw=targetYaw+ud.clearSpaceScanOffset;
+   if(clearAt(scanYaw)){
+    const score=Math.abs(ud.clearSpaceScanOffset);
+    if(score<ud.clearSpaceScanBestScore){ud.clearSpaceScanBestScore=score;ud.clearSpaceScanBestYaw=scanYaw;}
+   }
+   if(ud.clearSpaceScanOffset>=limit){
+    ud.clearSpaceScanComplete=true;ud.clearSpaceScanning=false;
+   }
+  }else{
+   // Keep using the opening found by the sweep until the direct route clears.
+   const route=ud.clearSpaceScanBestYaw;
+   if(Number.isFinite(route)&&clearAt(route)){chosenYaw=route;scanYaw=route;}
+   else{
+    ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;
+    ud.clearSpaceScanBestYaw=null;ud.clearSpaceScanOffset=-limit;
+    ud.clearSpaceScanning=true;scanYaw=targetYaw+ud.clearSpaceScanOffset;
    }
   }
  }
  cam.rotation.set(-.08,scanYaw+Math.PI,0,'YXZ');cam.updateProjectionMatrix();cam.updateMatrixWorld(true);ud.clearSpaceScanYaw=scanYaw;
- if(!ud.cameraGizmo){ud.cameraGizmo=new THREE.CameraHelper(cam);scene.add(ud.cameraGizmo);ud.cameraGizmo.visible=cameraGizmosEnabled;}
+ if(!ud.cameraGizmo){ud.cameraGizmo=new THREE.CameraHelper(cam);scene.add(ud.cameraGizmo);}
  ud.cameraGizmo.update();ud.cameraGizmo.visible=cameraGizmosEnabled;
- if(!ud.cameraScanLine){const geom=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);ud.cameraScanLine=new THREE.Line(geom,new THREE.LineBasicMaterial({color:0x67f0ff,transparent:true,opacity:.95}));scene.add(ud.cameraScanLine);ud.cameraScanLine.visible=cameraGizmosEnabled;}
+ if(!ud.cameraScanLine){const geom=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);ud.cameraScanLine=new THREE.Line(geom,new THREE.LineBasicMaterial({color:0x67f0ff,transparent:true,opacity:.95}));scene.add(ud.cameraScanLine);}
  const direction=new THREE.Vector3();cam.getWorldDirection(direction);const end=cam.position.clone().addScaledVector(direction,look);
  ud.cameraScanLine.geometry.setFromPoints([cam.position,end]);ud.cameraScanLine.visible=cameraGizmosEnabled;
+ // null means hold position while the camera finishes its sweep.
  return chosenYaw;
 }
 function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
