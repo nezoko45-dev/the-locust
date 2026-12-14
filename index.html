@@ -116,9 +116,9 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  // The trail waypoint is the sole navigation heading. Screen-count locks and
  // alternate-heading selection used to pull the Locust away from its drawn trail.
  const desired=trailYaw;
- const turn=delta(desired-heading),maxTurn=Math.max(0,dt)*2.4;
- const smoothed=heading+THREE.MathUtils.clamp(turn,-maxTurn,maxTurn);
- monsterSteerYaw=smoothed;return smoothed;
+ // Move along the exact waypoint bearing. Turning the travel vector toward
+ // the model's previous heading made it cut across the cyan path.
+ monsterSteerYaw=desired;return desired;
 }
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
@@ -128,8 +128,12 @@ function updateMonster(dt,t){
  else{
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z,oldYaw=monster.rotation.y;
-  const step=Math.min(speed*dt,Math.max(0,dist-1.1));
   let preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
+  const ud=monster.userData,trail=ud.cameraTrail||[],wp=trail[ud.cameraTrailIndex||0]||{x:player.x,z:player.z};
+  const waypointDistance=Math.hypot(wp.x-oldX,wp.z-oldZ);
+  // Cap each movement step at the active waypoint so the Locust cannot jump
+  // past a corner and then turn back toward it on the next frame.
+  const step=Math.min(speed*dt,waypointDistance,Math.max(0,dist-1.1));
   const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));let best=null;
   // Keep a selected escape heading briefly so recovery makes real progress
   // around the obstacle instead of repeating tiny straight-back nudges.
