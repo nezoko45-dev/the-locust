@@ -87,13 +87,17 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
     ud.clearSpaceScanComplete=true;ud.clearSpaceScanning=false;
    }
   }else{
-   // Keep using the opening found by the sweep until the direct route clears.
+   // Keep the camera looking at the right-hand end of its completed sweep.
+   // The Locust may steer toward the saved opening, but the camera must not
+   // snap back to that movement heading.
    const route=ud.clearSpaceScanBestYaw;
-   if(Number.isFinite(route)&&clearAt(route)){chosenYaw=route;scanYaw=route;}
-   else{
+   if(Number.isFinite(route)&&clearAt(route)){
+    chosenYaw=route;
+    scanYaw=targetYaw+limit;
+   }else{
     ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;
     ud.clearSpaceScanBestYaw=null;ud.clearSpaceScanOffset=-limit;
-    ud.clearSpaceScanning=true;scanYaw=targetYaw+ud.clearSpaceScanOffset;
+    ud.clearSpaceScanning=true;scanYaw=targetYaw-limit;
    }
   }
  }
