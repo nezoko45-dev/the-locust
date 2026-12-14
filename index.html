@@ -100,8 +100,14 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  ud.mainSteeringTimer=timer;ud.mainSteeringTimeBudget=count;
  const probe=Math.max(2.2,Math.min(3.8,speed*Math.max(dt,.016)*3.4));
  const trail=ud.cameraTrail,goal={x:player.x,z:player.z};
- if(!ud.cameraTrailGoal||Math.hypot(ud.cameraTrailGoal.x-goal.x,ud.cameraTrailGoal.z-goal.z)>1.2||!trail?.length||!ud.cameraTrailRefresh){ud.cameraTrail=buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight);ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.22;}
- ud.cameraTrailRefresh=Math.max(0,ud.cameraTrailRefresh-Math.max(0,dt));
+ ud.cameraTrailRefresh=Math.max(0,(ud.cameraTrailRefresh||0)-Math.max(0,dt));
+ const goalShift=ud.cameraTrailGoal?Math.hypot(ud.cameraTrailGoal.x-goal.x,ud.cameraTrailGoal.z-goal.z):Infinity;
+ // Hold the chosen detour side while traversing it; frequent replanning made
+ // the shortest corner alternate and sent the Locust ping-ponging.
+ if(!ud.cameraTrailGoal||!trail?.length||(goalShift>2.6&&ud.cameraTrailRefresh<=0)){
+  ud.cameraTrail=buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight);
+  ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.7;
+ }
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.65)ti++;ud.cameraTrailIndex=ti;
  const wp=ud.cameraTrail[ti]||goal,trailYaw=Math.atan2(wp.x-p.x,wp.z-p.z);
  updateLocustTrailMonitor(actor,goal);
