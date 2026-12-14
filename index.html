@@ -56,30 +56,6 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
   for(let i=1;i<=steps;i++){const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t,d=pointSegmentDistanceSq(px,pz,o);if(startInside){if(d+0.0004<previous)return false;previous=d}else if(d<limit*limit)return false}
  }return true
 }
-function buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight){
- const p=actor.position,goal={x:player.x,z:player.z},nearby=nearbyObstacles(p.x,p.z,Math.min(38,Math.hypot(goal.x-p.x,goal.z-p.z)+8));
- const route=[];let from={x:p.x,z:p.z};const handled=new Set();
- // Test the route against each collider's actual segment/capsule. Do not
- // assume ax<=bx or az<=bz: diagonal branches are stored in either direction.
- const segmentHits=(o,a,b,pad)=>{const length=Math.hypot(b.x-a.x,b.z-a.z),steps=Math.max(8,Math.ceil(length/.18));for(let i=0;i<=steps;i++){const t=i/steps,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;if(pointSegmentDistanceSq(x,z,o)<pad*pad)return true;}return false;};
- for(let pass=0;pass<12;pass++){
-  let blocker=null,bestT=Infinity;
-  for(const o of nearby){if(handled.has(o)||o.yMin>bodyHeight||o.yMax<.05)continue;const pad=radius+o.r+.28;if(!segmentHits(o,from,goal,pad))continue;const dx=goal.x-from.x,dz=goal.z-from.z,t=((o.ax+o.bx)*.5-from.x)*dx+((o.az+o.bz)*.5-from.z)*dz;if(t>=0&&t<bestT){bestT=t;blocker=o;}}
-  if(!blocker)break;
-  const pad=radius+blocker.r+.48,minX=Math.min(blocker.ax,blocker.bx),maxX=Math.max(blocker.ax,blocker.bx),minZ=Math.min(blocker.az,blocker.bz),maxZ=Math.max(blocker.az,blocker.bz),corners=[{x:minX-pad,z:minZ-pad},{x:minX-pad,z:maxZ+pad},{x:maxX+pad,z:minZ-pad},{x:maxX+pad,z:maxZ+pad}];
-  let chosen=null,score=Infinity;
-  for(const c of corners){if(!monsterMoveClear(c.x,c.z,radius,bodyHeight,from.x,from.z)||segmentHits(blocker,c,goal,radius+.12))continue;const s=Math.hypot(c.x-from.x,c.z-from.z)+Math.hypot(goal.x-c.x,goal.z-c.z);if(s<score){score=s;chosen=c;}}
-  handled.add(blocker);if(!chosen)continue;route.push(chosen);from=chosen;
- }
- route.push(goal);return route;
-}
-function updateLocustTrailMonitor(actor,goal){
- let c=document.getElementById('locustTrailMonitor');if(!c){c=document.createElement('canvas');c.id='locustTrailMonitor';c.width=250;c.height=180;Object.assign(c.style,{position:'fixed',right:'12px',bottom:'12px',width:'250px',height:'180px',zIndex:'30',background:'#07131b',border:'1px solid #43e8f0',pointerEvents:'none'});document.body.appendChild(c);}
- const x=actor.position.x,z=actor.position.z,ctx=c.getContext('2d'),scale=250/32;ctx.clearRect(0,0,250,180);ctx.fillStyle='#07131b';ctx.fillRect(0,0,250,180);
- const sx=v=>125+(v-x)*scale,sy=v=>90+(v-z)*scale;
- for(const o of nearbyObstacles(x,z,18)){ctx.fillStyle='#596873';ctx.fillRect(sx(o.ax),sy(o.az),(o.bx-o.ax)*scale,(o.bz-o.az)*scale);}
- const path=actor.userData.cameraTrail||[];ctx.strokeStyle='#35f2ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(125,90);for(const p of path)ctx.lineTo(sx(p.x),sy(p.z));ctx.stroke();ctx.fillStyle='white';ctx.beginPath();ctx.arc(125,90,4,0,7);ctx.fill();ctx.fillStyle='#35f2ff';ctx.font='10px sans-serif';ctx.fillText('TOP-DOWN CAMERA · TRAIL',7,13);
-}
 function locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight){
  const p=actor.position,ud=actor.userData||(actor.userData={}),goal={x:player.x,z:player.z};
  const cam=ud.candidateCamera||(ud.candidateCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
@@ -100,45 +76,9 @@ function locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight){
  return bestYaw;
 }
 function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
- const p=actor.position,heading=actor.rotation.y,ud=actor.userData||(actor.userData={});
- const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));
- const cam=actor.screenSteeringCamera||(actor.screenSteeringCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
- cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=40;
- cam.position.set(p.x,p.y+1.25,p.z);cam.rotation.set(-.08,heading+Math.PI,0,'YXZ');
- cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
- let count=0;const projectedPoint=new THREE.Vector3();
- for(const o of nearbyObstacles(p.x,p.z,34)){
-  if(o.yMin>bodyHeight||o.yMax<.05)continue;
-  const x=(o.ax+o.bx)*.5,y=Math.max(.5,Math.min(bodyHeight,(o.yMin+o.yMax)*.5)),z=(o.az+o.bz)*.5;
-  projectedPoint.set(x,y,z).project(cam);
-  if(projectedPoint.z>=-1&&projectedPoint.z<=1&&Math.abs(projectedPoint.x)<=1&&Math.abs(projectedPoint.y)<=1)count++;
- }
- ud.perspectiveObjectCount=count;ud.screenSteeringObstacleCount=count;
- let timer=Math.max(0,(ud.mainSteeringTimer||0)-Math.max(0,dt));
- if(count===0){ud.mainSteeringEncounter=false;ud.mainSteeringLastCount=0;ud.mainSteeringLockedYaw=null;timer=0;}
- else if(!ud.mainSteeringEncounter){ud.mainSteeringEncounter=true;ud.mainSteeringLastCount=count;timer=count;}
- else if(count>(ud.mainSteeringLastCount||0)){timer+=count-(ud.mainSteeringLastCount||0);ud.mainSteeringLastCount=count;}
- ud.mainSteeringTimer=timer;ud.mainSteeringTimeBudget=count;
- const probe=Math.max(2.2,Math.min(3.8,speed*Math.max(dt,.016)*3.4));
- const trail=ud.cameraTrail,goal={x:player.x,z:player.z};
- ud.cameraTrailRefresh=Math.max(0,(ud.cameraTrailRefresh||0)-Math.max(0,dt));
- // Build once for this target. Player movement only updates the trail endpoint;
- // it must not trigger another draw-wait or replace the active detour.
- if(!ud.cameraTrailGoal||!trail?.length){
-  ud.cameraTrail=buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight);
-  ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.7;ud.cameraTrailDrawn=false;ud.cameraTrailReadyAt=0;
- }
- if(ud.cameraTrail?.length)ud.cameraTrail[ud.cameraTrail.length-1]={x:goal.x,z:goal.z};
- let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.32)ti++;ud.cameraTrailIndex=ti;
- const wp=ud.cameraTrail[ti]||goal,trailYaw=Math.atan2(wp.x-p.x,wp.z-p.z);
- updateLocustTrailMonitor(actor,goal);
-  if(!ud.cameraTrailDrawn){ud.cameraTrailReadyAt=ud.cameraTrailReadyAt||performance.now()+700;if(performance.now()<ud.cameraTrailReadyAt)return Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;ud.cameraTrailDrawn=true;}
- // The trail waypoint is the sole navigation heading. Screen-count locks and
- // alternate-heading selection used to pull the Locust away from its drawn trail.
- const desired=locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight);
- // Move along the exact waypoint bearing. Turning the travel vector toward
- // the model's previous heading made it cut across the cyan path.
- monsterSteerYaw=desired;return desired;
+ // Direct camera-visible obstacle-ring steering: no route, trail, waypoint,
+ // draw delay, or trail-following state is used.
+ return locustVisibleObstacleRingYaw(actor,targetYaw,radius,bodyHeight);
 }
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
@@ -149,11 +89,7 @@ function updateMonster(dt,t){
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z,oldYaw=monster.rotation.y;
   let preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
-  const ud=monster.userData,trail=ud.cameraTrail||[],wp=trail[ud.cameraTrailIndex||0]||{x:player.x,z:player.z};
-  const waypointDistance=Math.hypot(wp.x-oldX,wp.z-oldZ);
-  // Cap each movement step at the active waypoint so the Locust cannot jump
-  // past a corner and then turn back toward it on the next frame.
-  const step=Math.min(speed*dt,waypointDistance,Math.max(0,dist-1.1));
+  const step=Math.min(speed*dt,Math.max(0,dist-1.1));
   const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));let best=null;
   // Keep a selected escape heading briefly so recovery makes real progress
   // around the obstacle instead of repeating tiny straight-back nudges.
@@ -162,9 +98,6 @@ function updateMonster(dt,t){
   if(step>0){
    const nx=oldX+Math.sin(preferred)*step,nz=oldZ+Math.cos(preferred)*step;
    if(monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ)){
-    // Trail waypoints may deliberately lead sideways or slightly away from
-    // the player to get around a tree. If the trail segment is collision-clear,
-    // always take it; target-distance progress is not a valid detour test.
     best={x:nx,z:nz,yaw:preferred};
    }
   }
@@ -172,11 +105,8 @@ function updateMonster(dt,t){
   else{
    monsterStuckTime+=dt;
    if(monsterStuckTime>.2){
-    // The current route is blocked or stale. Rebuild it from the Locust's
-    // actual position so the next frame gets a fresh waypoint around the blocker.
-    monster.userData.cameraTrailGoal=null;
-    monster.userData.cameraTrailIndex=0;
-    // Choose a genuinely clear escape arc. Compare all candidates instead of
+    // If the direct candidate heading is blocked, choose a clear escape arc.
+    // Compare all candidates instead of
     // accepting the first 0.45m reverse step, which caused endless shuffling.
     let escape=null;
     const offsets=[-155,155,-125,125,-100,100,-75,75,-55,55,-38,38,-24,24,0,180];
