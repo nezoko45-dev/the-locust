@@ -113,6 +113,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.32)ti++;ud.cameraTrailIndex=ti;
  const wp=ud.cameraTrail[ti]||goal,trailYaw=Math.atan2(wp.x-p.x,wp.z-p.z);
  updateLocustTrailMonitor(actor,goal);
+  if(!ud.cameraTrailDrawn){ud.cameraTrailDrawn=true;return Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;}
  // The trail waypoint is the sole navigation heading. Screen-count locks and
  // alternate-heading selection used to pull the Locust away from its drawn trail.
  const desired=trailYaw;
