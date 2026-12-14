@@ -75,63 +75,22 @@ function updateMonster(dt,t){
  if(!monster||!spawned)return;
  if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return}
  const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz),targetYaw=Math.atan2(dx,dz);
- if(dist<1.45){monsterState='attack';killPlayer()}
+ if(dist<1.45){monsterState='attack';killPlayer();}
  else{
   monsterState='charge';playAnim('run');
-  const speed=7,oldX=monster.position.x,oldZ=monster.position.z,oldYaw=monster.rotation.y;
-  let preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
+  const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
+  const preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
   const step=Math.min(speed*dt,Math.max(0,dist-1.1));
-  const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));let best=null;
-  // Keep a selected escape heading briefly so recovery makes real progress
-  // around the obstacle instead of repeating tiny straight-back nudges.
-  // Keep recovery temporary; resume direct camera-candidate steering afterward.
-  if(t>=monsterRecoveryUntil)monsterRecoveryYaw=null;
-  if(step>0){
+  if(Number.isFinite(preferred)&&step>0){
    const nx=oldX+Math.sin(preferred)*step,nz=oldZ+Math.cos(preferred)*step;
    if(monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ)){
-    best={x:nx,z:nz,yaw:preferred};
+    monster.position.set(nx,0,nz);monster.rotation.y=preferred;monsterSteerYaw=preferred;monsterStuckTime=0;
+   }else{
+    monsterStuckTime+=dt;monster.userData.clearSpaceScanning=true;monster.userData.clearSpaceScanYaw=preferred+dt*5.2;
    }
-  }
-  if(best){monster.position.set(best.x,0,best.z);monster.rotation.y=best.yaw;monsterSteerYaw=best.yaw;monsterStuckTime=0;if(monsterRecoveryYaw!==null&&t>=monsterRecoveryUntil)monsterRecoveryYaw=null;}
-  else{
-   monsterStuckTime+=dt;
-   if(monsterStuckTime>.2){
-    // If the direct candidate heading is blocked, choose a clear escape arc.
-    // Compare all candidates instead of
-    // accepting the first 0.45m reverse step, which caused endless shuffling.
-    let escape=null;
-    const offsets=[-155,155,-125,125,-100,100,-75,75,-55,55,-38,38,-24,24,0,180];
-    const obstacles=nearbyObstacles(oldX,oldZ,7);
-    for(const distance of [1.0,1.6,2.3,3.1,4.0]){
-     for(const degrees of offsets){
-      const a=targetYaw+THREE.MathUtils.degToRad(degrees);
-      const nx=oldX+Math.sin(a)*distance,nz=oldZ+Math.cos(a)*distance;
-      if(!monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ))continue;
-      let clearance=4;
-      for(const o of obstacles){
-       if(o.yMin>2.8||o.yMax<.05)continue;
-       const limit=.82+o.r;
-       clearance=Math.min(clearance,Math.sqrt(pointSegmentDistanceSq(nx,nz,o))-limit);
-      }
-      const nextDist=Math.hypot(player.x-nx,player.z-nz);
-      const progress=dist-nextDist;
-      const awayPenalty=Math.max(0,-progress)*.12;
-      const score=clearance*2.2+progress*.16-awayPenalty-distance*.025-Math.abs(degrees)*.0008;
-      if(!escape||score>escape.score)escape={yaw:a,score};
-     }
-    }
-    if(escape){
-     monsterRecoveryYaw=escape.yaw;
-     monsterRecoveryUntil=t+.85;
-     monsterSteerYaw=escape.yaw;
-     monsterStuckTime=0;
-    }else{
-     // If the current overlap prevents every sweep, wait briefly and retry
-     // from a wider radius rather than teleporting through the trees.
-     monsterRecoveryYaw=null;
-     monsterRecoveryUntil=t+.18;
-    }
-   }
+  }else{
+   monsterStuckTime=0;
+   // Hold position while the perspective camera sweeps for an open corridor.
   }
  }
  if(mixer)mixer.update(dt);
