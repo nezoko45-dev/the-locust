@@ -136,16 +136,20 @@ function updateMonster(dt,t){
   if(step>0){
    const nx=oldX+Math.sin(preferred)*step,nz=oldZ+Math.cos(preferred)*step;
    if(monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ)){
-    const nextDist=Math.hypot(player.x-nx,player.z-nz),progress=dist-nextDist;
-    // A clear lateral detour is valid even when it does not immediately reduce range.
-    // Reject only strong movement away from the target, which prevents false stuck recovery.
-    if(progress>=-Math.max(.025,step*.35)||(monsterRecoveryYaw!==null&&t<monsterRecoveryUntil))best={x:nx,z:nz,yaw:preferred,progress};
+    // Trail waypoints may deliberately lead sideways or slightly away from
+    // the player to get around a tree. If the trail segment is collision-clear,
+    // always take it; target-distance progress is not a valid detour test.
+    best={x:nx,z:nz,yaw:preferred};
    }
   }
   if(best){monster.position.set(best.x,0,best.z);monster.rotation.y=best.yaw;monsterSteerYaw=best.yaw;monsterStuckTime=0;if(monsterRecoveryYaw!==null&&t>=monsterRecoveryUntil)monsterRecoveryYaw=null;}
   else{
    monsterStuckTime+=dt;
    if(monsterStuckTime>.2){
+    // The current route is blocked or stale. Rebuild it from the Locust's
+    // actual position so the next frame gets a fresh waypoint around the blocker.
+    monster.userData.cameraTrailGoal=null;
+    monster.userData.cameraTrailIndex=0;
     // Choose a genuinely clear escape arc. Compare all candidates instead of
     // accepting the first 0.45m reverse step, which caused endless shuffling.
     let escape=null;
