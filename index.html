@@ -108,12 +108,12 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  // the shortest corner alternate and sent the Locust ping-ponging.
  if(!ud.cameraTrailGoal||!trail?.length||(goalShift>2.6&&ud.cameraTrailRefresh<=0)){
   ud.cameraTrail=buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight);
-  ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.7;ud.cameraTrailDrawn=false;
+  ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.7;ud.cameraTrailDrawn=false;ud.cameraTrailReadyAt=0;
  }
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.32)ti++;ud.cameraTrailIndex=ti;
  const wp=ud.cameraTrail[ti]||goal,trailYaw=Math.atan2(wp.x-p.x,wp.z-p.z);
  updateLocustTrailMonitor(actor,goal);
-  if(!ud.cameraTrailDrawn){ud.cameraTrailDrawn=true;return Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;}
+  if(!ud.cameraTrailDrawn){ud.cameraTrailReadyAt=ud.cameraTrailReadyAt||performance.now()+700;if(performance.now()<ud.cameraTrailReadyAt)return Number.isFinite(actor.rotation?.y)?actor.rotation.y:targetYaw;ud.cameraTrailDrawn=true;}
  // The trail waypoint is the sole navigation heading. Screen-count locks and
  // alternate-heading selection used to pull the Locust away from its drawn trail.
  const desired=trailYaw;
