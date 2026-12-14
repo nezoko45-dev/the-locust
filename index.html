@@ -64,60 +64,62 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const directClear=monsterMoveClear(p.x+Math.sin(targetYaw)*look,p.z+Math.cos(targetYaw)*look,radius,bodyHeight,p.x,p.z);
  if(directClear){
   ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;
-  ud.clearSpaceScanCandidates=null;ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;
+  ud.clearSpaceScanCandidates=null;ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;ud.clearSpaceScanWaypoint=null;
   chosenYaw=targetYaw;
  }else{
-  if(!ud.clearSpaceScanActive){
+  let waypoint=ud.clearSpaceScanWaypoint;
+  if(waypoint&&Math.hypot(waypoint.x-p.x,waypoint.z-p.z)<.9){
+   ud.clearSpaceScanWaypoint=null;ud.clearSpaceScanActive=false;
+   ud.clearSpaceScanCandidates=null;ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;waypoint=null;
+  }
+  if(!waypoint&&!ud.clearSpaceScanActive){
    ud.clearSpaceScanActive=true;ud.clearSpaceScanComplete=false;ud.clearSpaceScanning=true;
-   // Generate world-space candidate points around nearby visible obstacle colliders.
-   const obstacles=nearbyObstacles(p.x,p.z,14)
-    .filter(o=>o.yMin<=bodyHeight&&o.yMax>=.05)
-    .map(o=>({o,d:Math.hypot((o.ax+o.bx)*.5-p.x,(o.az+o.bz)*.5-p.z)}))
-    .filter(v=>v.d<13).sort((a,b)=>a.d-b.d).slice(0,10);
+   const tx=Math.sin(targetYaw),tz=Math.cos(targetYaw),sx=tz,sz=-tx;
+   const obstacles=nearbyObstacles(p.x,p.z,15).filter(o=>o.yMin<=bodyHeight&&o.yMax>=.05)
+    .map(o=>({o,cx:(o.ax+o.bx)*.5,cz:(o.az+o.bz)*.5,d:Math.hypot((o.ax+o.bx)*.5-p.x,(o.az+o.bz)*.5-p.z)}))
+    .filter(v=>v.d<13).sort((a,b)=>a.d-b.d).slice(0,14);
    const candidates=[];
    for(const item of obstacles){
-    const o=item.o,cx=(o.ax+o.bx)*.5,cz=(o.az+o.bz)*.5;
-    const base=Math.atan2(cx-p.x,cz-p.z);
-    for(let k=0;k<8;k++){
-     const ang=base+k*Math.PI/4,dist=o.r+radius+1.15;
-     const x=cx+Math.sin(ang)*dist,z=cz+Math.cos(ang)*dist;
-     const travel=Math.hypot(x-p.x,z-p.z);
-     if(travel<1.4||travel>12)continue;
-     if(!monsterMoveClear(x,z,radius,bodyHeight,p.x,p.z))continue;
-     const heading=Math.atan2(x-p.x,z-p.z);
-     const targetBias=Math.abs(Math.atan2(Math.sin(heading-targetYaw),Math.cos(heading-targetYaw)));
-     const score=travel+targetBias*3.2;
-     if(!candidates.some(c=>Math.hypot(c.x-x,c.z-z)<1.0))candidates.push({x,z,heading,score});
+    const {o,cx,cz}=item,clearance=o.r+radius+.75;
+    for(const side of [-1,1])for(const forwardOffset of [0,1.2,2.4]){
+     const x=cx+side*sx*clearance+tx*forwardOffset,z=cz+side*sz*clearance+tz*forwardOffset;
+     const travel=Math.hypot(x-p.x,z-p.z),progress=(x-p.x)*tx+(z-p.z)*tz;
+     if(travel<.9||travel>11||progress<.1||!monsterMoveClear(x,z,radius,bodyHeight,p.x,p.z))continue;
+     const onward=monsterMoveClear(x+tx*2,z+tz*2,radius,bodyHeight,x,z);
+     const score=travel+(10-Math.max(-2,progress))*1.4+(onward?-2:1);
+     if(!candidates.some(c=>Math.hypot(c.x-x,c.z-z)<.8))candidates.push({x,z,score});
+    }
+    const base=Math.atan2(p.x-cx,p.z-cz);
+    for(const offset of [-1.05,1.05]){
+     const ang=base+offset,x=cx+Math.sin(ang)*clearance,z=cz+Math.cos(ang)*clearance;
+     const travel=Math.hypot(x-p.x,z-p.z),progress=(x-p.x)*tx+(z-p.z)*tz;
+     if(travel<.9||travel>11||progress<.1||!monsterMoveClear(x,z,radius,bodyHeight,p.x,p.z))continue;
+     const score=travel+(10-Math.max(-2,progress))*1.4;
+     if(!candidates.some(c=>Math.hypot(c.x-x,c.z-z)<.8))candidates.push({x,z,score});
     }
    }
    candidates.sort((a,b)=>a.score-b.score);
-   ud.clearSpaceScanCandidates=candidates.slice(0,24);
-   ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;ud.clearSpaceScanCandidateTimer=0;
+   ud.clearSpaceScanCandidates=candidates.slice(0,32);ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;ud.clearSpaceScanCandidateTimer=0;
   }
-  const candidates=ud.clearSpaceScanCandidates||[];
-  if(ud.clearSpaceScanIndex<candidates.length){
-   const c=candidates[ud.clearSpaceScanIndex];
-   const candidateYaw=Math.atan2(c.x-p.x,c.z-p.z);
-   // Camera deliberately looks at each candidate point, rather than sweeping arbitrary angles.
-   scanYaw=candidateYaw;
-   scanPitch=-.08;
-   ud.clearSpaceScanCandidateTimer=(ud.clearSpaceScanCandidateTimer||0)+Math.max(1/120,dt);
-   if(ud.clearSpaceScanCandidateTimer>=.22){
-    if(monsterMoveClear(c.x,c.z,radius,bodyHeight,p.x,p.z)&&(!ud.clearSpaceScanBest||c.score<ud.clearSpaceScanBest.score)){
-     ud.clearSpaceScanBest=c;
-    }
-    ud.clearSpaceScanCandidateTimer=0;
-    ud.clearSpaceScanIndex++;
-   }
+  if(waypoint){
+   chosenYaw=Math.atan2(waypoint.x-p.x,waypoint.z-p.z);scanYaw=chosenYaw;
   }else{
-   const best=ud.clearSpaceScanBest;
-   if(best&&monsterMoveClear(best.x,best.z,radius,bodyHeight,p.x,p.z)){
-    chosenYaw=best.heading;scanYaw=best.heading;ud.clearSpaceScanComplete=true;ud.clearSpaceScanning=false;
+   const candidates=ud.clearSpaceScanCandidates||[];
+   if(ud.clearSpaceScanIndex<candidates.length){
+    const c=candidates[ud.clearSpaceScanIndex];scanYaw=Math.atan2(c.x-p.x,c.z-p.z);scanPitch=-.08;
+    ud.clearSpaceScanCandidateTimer=(ud.clearSpaceScanCandidateTimer||0)+Math.max(1/120,dt);
+    if(ud.clearSpaceScanCandidateTimer>=.14){
+     if(monsterMoveClear(c.x,c.z,radius,bodyHeight,p.x,p.z)&&(!ud.clearSpaceScanBest||c.score<ud.clearSpaceScanBest.score))ud.clearSpaceScanBest=c;
+     ud.clearSpaceScanCandidateTimer=0;ud.clearSpaceScanIndex++;
+    }
    }else{
-    // No usable candidate: regenerate on the next scan cycle.
-    ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;
-    ud.clearSpaceScanCandidates=null;ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;
-    ud.clearSpaceScanning=true;
+    const best=ud.clearSpaceScanBest;
+    if(best&&monsterMoveClear(best.x,best.z,radius,bodyHeight,p.x,p.z)){
+     ud.clearSpaceScanWaypoint={x:best.x,z:best.z};chosenYaw=Math.atan2(best.x-p.x,best.z-p.z);scanYaw=chosenYaw;
+     ud.clearSpaceScanning=false;ud.clearSpaceScanComplete=true;
+    }else{
+     ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=false;ud.clearSpaceScanCandidates=null;ud.clearSpaceScanIndex=0;ud.clearSpaceScanBest=null;ud.clearSpaceScanning=true;
+    }
    }
   }
  }
@@ -143,7 +145,9 @@ function updateMonster(dt,t){
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
   const preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
-  const step=Math.min(speed*dt,Math.max(0,dist-1.1));
+  const waypoint=monster.userData.clearSpaceScanWaypoint;
+  const waypointDistance=waypoint?Math.hypot(waypoint.x-oldX,waypoint.z-oldZ):Infinity;
+  const step=Math.min(speed*dt,Math.max(0,dist-1.1),waypoint?waypointDistance:.999999);
   if(Number.isFinite(preferred)&&step>0){
    const nx=oldX+Math.sin(preferred)*step,nz=oldZ+Math.cos(preferred)*step;
    if(monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ)){
