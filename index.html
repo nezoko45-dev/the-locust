@@ -93,7 +93,7 @@ function updateMonster(dt,t){
   const delta=a=>Math.atan2(Math.sin(a),Math.cos(a));let best=null;
   // Keep a selected escape heading briefly so recovery makes real progress
   // around the obstacle instead of repeating tiny straight-back nudges.
-  // Do not let the stuck-recovery heading replace the active trail waypoint.
+  // Keep recovery temporary; resume direct camera-candidate steering afterward.
   if(t>=monsterRecoveryUntil)monsterRecoveryYaw=null;
   if(step>0){
    const nx=oldX+Math.sin(preferred)*step,nz=oldZ+Math.cos(preferred)*step;
