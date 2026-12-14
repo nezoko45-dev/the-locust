@@ -78,8 +78,8 @@ function locustFindRayDetour(actor,baseYaw,radius,bodyHeight,probe){
  return null;
 }
 function buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight){
- const p=actor.position,ud=actor.userData||(actor.userData={}),distance=Math.max(2,Math.min(34,nearbyObstacles(p.x,p.z,34).length?34:2));
- const goal={x:p.x+Math.sin(targetYaw)*distance,z:p.z+Math.cos(targetYaw)*distance};
+ const p=actor.position,ud=actor.userData||(actor.userData={}),distance=Math.max(1,Math.min(34,Math.hypot(player.x-p.x,player.z-p.z)));
+ const goal={x:player.x,z:player.z};
  const nearby=nearbyObstacles(p.x,p.z,distance+4);
  let blocker=null,bestT=Infinity;
  for(const o of nearby){if(o.yMin>bodyHeight||o.yMax<.05)continue;const d=pointSegmentDistanceSq(goal.x,goal.z,o);if(d<(radius+o.r+.35)**2){const t=Math.hypot(o.ax-p.x,o.az-p.z);if(t<bestT){bestT=t;blocker=o;}}}
@@ -120,7 +120,7 @@ function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,s
  else if(count>(ud.mainSteeringLastCount||0)){timer+=count-(ud.mainSteeringLastCount||0);ud.mainSteeringLastCount=count;}
  ud.mainSteeringTimer=timer;ud.mainSteeringTimeBudget=count;
  const probe=Math.max(2.2,Math.min(3.8,speed*Math.max(dt,.016)*3.4));
- const trail=ud.cameraTrail,goal={x:p.x+Math.sin(targetYaw)*Math.max(8,Math.min(24,nearbyObstacles(p.x,p.z,24).length?24:8)),z:p.z+Math.cos(targetYaw)*Math.max(8,Math.min(24,nearbyObstacles(p.x,p.z,24).length?24:8))};
+ const trail=ud.cameraTrail,goal={x:player.x,z:player.z};
  if(!ud.cameraTrailGoal||Math.hypot(ud.cameraTrailGoal.x-goal.x,ud.cameraTrailGoal.z-goal.z)>1.2||!trail?.length||!ud.cameraTrailRefresh){ud.cameraTrail=buildLocustCameraTrail(actor,targetYaw,radius,bodyHeight);ud.cameraTrailIndex=0;ud.cameraTrailGoal=goal;ud.cameraTrailRefresh=.22;}
  ud.cameraTrailRefresh=Math.max(0,ud.cameraTrailRefresh-Math.max(0,dt));
  let ti=ud.cameraTrailIndex||0;while(ti<ud.cameraTrail.length-1&&Math.hypot(ud.cameraTrail[ti].x-p.x,ud.cameraTrail[ti].z-p.z)<.65)ti++;ud.cameraTrailIndex=ti;
