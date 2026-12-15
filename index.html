@@ -194,6 +194,8 @@ function updateMonster(dt,t){
    if(moved){
     const nx=oldX+Math.sin(moveYaw)*moveStep,nz=oldZ+Math.cos(moveYaw)*moveStep;
     monster.position.set(nx,0,nz);monster.rotation.y=moveYaw;monsterSteerYaw=moveYaw;
+    // If collision checks bend the camera-locked heading, persist that safe heading while obstacles remain visible.
+    if(monster.userData.fullScreenObstacleCount>0)monster.userData.cameraObjectDirectionLockYaw=moveYaw;
     updateLocustSteeringDebug(monster,base,moveYaw,nearbyObstacles(oldX,oldZ,18));
     // Keep the perspective camera pointed along the exact validated movement
     // heading so its view and the Locust body can never disagree.
