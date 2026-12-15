@@ -104,6 +104,8 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  }
  const lookPoint={x:p.x+Math.sin(chosenYaw)*look,y:p.y+.8,z:p.z+Math.cos(chosenYaw)*look};
  smoothAgentMouseLook(cam,ud,lookPoint,frameDt,chosenYaw+Math.PI);cam.updateMatrixWorld(true);
+ const cameraForward=new THREE.Vector3();cam.getWorldDirection(cameraForward);cameraForward.y=0;cameraForward.normalize();
+ chosenYaw=Math.atan2(cameraForward.x,cameraForward.z);
  ud.clearSpaceScanYaw=chosenYaw;ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=true;
  ud.fullScreenObstacleCount=projected.length;ud.navigationMode='full-screen-empty-space';
  if(cameraGizmosEnabled){
@@ -136,7 +138,7 @@ function updateMonster(dt,t){
    // then progressively wider turns, and finally shorter escape steps.
    const base=Number.isFinite(preferred)?preferred:targetYaw;
    const current=Number.isFinite(monster.rotation.y)?monster.rotation.y:targetYaw;
-   const offsets=[0,Math.PI,.55,-.55,1.05,-1.05,1.57,-1.57,2.1,-2.1,2.62,-2.62];
+   const offsets=[0];
    let moved=false,moveYaw=base,moveStep=step;
    for(const scale of [1,.55,.25,.12]){
     if(moved)break;
