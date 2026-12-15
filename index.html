@@ -38,7 +38,7 @@ for(let i=0;i<10;i++){const seed=(cx*73856093+cz*19349663+i*83492791)>>>0;let x=
 for(let i=0;i<2;i++){const seed=(cx*9137+cz*7919+i*1777)>>>0;const x=seeded(seed)*CHUNK,z=seeded(seed+2)*CHUNK,a=new THREE.Vector3(x,.35,z),b=new THREE.Vector3(x+(seeded(seed+3)-.5)*8,.2,z+(seeded(seed+4)-.5)*8);beam(a,b,.17,branchMat,g)}
 chunks.set(key,g);worldObstacles.push(...g.userData.colliders)}
 function updateChunks(){const centers=[{x:Math.floor(camera.position.x/CHUNK),z:Math.floor(camera.position.z/CHUNK)}];if(monster&&spawned)centers.push({x:Math.floor(monster.position.x/CHUNK),z:Math.floor(monster.position.z/CHUNK)});for(const c of centers)for(let x=c.x-KEEP;x<=c.x+KEEP;x++)for(let z=c.z-KEEP;z<=c.z+KEEP;z++)buildChunk(x,z);for(const [k,g] of chunks){const [x,z]=k.split(',').map(Number);if(!centers.some(c=>Math.abs(x-c.x)<=KEEP+1&&Math.abs(z-c.z)<=KEEP+1)){world.remove(g);for(const o of g.userData.colliders){const i=worldObstacles.indexOf(o);if(i>=0)worldObstacles.splice(i,1)}chunks.delete(k)}}}
-let cameraGizmosEnabled=false;const locustCamToggle=document.createElement('button');locustCamToggle.id='cameraGizmoToggle';locustCamToggle.textContent='CAMERA GIZMOS: OFF';locustCamToggle.style.cssText='position:fixed;right:16px;top:16px;z-index:20;pointer-events:auto;padding:10px 14px;background:#102018;border:2px solid #8de8bd;color:#d9ffeb;border-radius:7px;font:700 12px system-ui;letter-spacing:.06em;cursor:pointer';document.body.appendChild(locustCamToggle);locustCamToggle.addEventListener('click',()=>{cameraGizmosEnabled=!cameraGizmosEnabled;if(monster?.userData?.cameraGizmo)monster.userData.cameraGizmo.visible=cameraGizmosEnabled;if(monster?.userData?.cameraScanLine)monster.userData.cameraScanLine.visible=cameraGizmosEnabled;locustCamToggle.textContent='CAMERA GIZMOS: '+(cameraGizmosEnabled?'ON':'OFF')});const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'){flashlight.intensity=flashlight.intensity?0:5.2}if((e.code==='KeyG'||e.code==='KeyV')&&!e.repeat){cameraGizmosEnabled=!cameraGizmosEnabled;if(monster?.userData?.cameraGizmo)monster.userData.cameraGizmo.visible=cameraGizmosEnabled;if(monster?.userData?.cameraScanLine)monster.userData.cameraScanLine.visible=cameraGizmosEnabled}});addEventListener('keyup',e=>keys[e.code]=false);
+let cameraGizmosEnabled=false;const locustCamToggle=document.createElement('button');locustCamToggle.id='cameraGizmoToggle';locustCamToggle.textContent='CAMERA GIZMOS: OFF';locustCamToggle.style.cssText='position:fixed;right:16px;top:16px;z-index:20;pointer-events:auto;padding:10px 14px;background:#102018;border:2px solid #8de8bd;color:#d9ffeb;border-radius:7px;font:700 12px system-ui;letter-spacing:.06em;cursor:pointer';document.body.appendChild(locustCamToggle);locustCamToggle.addEventListener('click',()=>{cameraGizmosEnabled=!cameraGizmosEnabled;if(monster?.userData?.cameraGizmo)monster.userData.cameraGizmo.visible=cameraGizmosEnabled;if(monster?.userData?.cameraScanLine)monster.userData.cameraScanLine.visible=cameraGizmosEnabled;if(monster?.userData){for(const k of ['emptySpaceDebugLine','blockedSpaceDebugLine','actualMoveDebugLine'])if(monster.userData[k])monster.userData[k].visible=cameraGizmosEnabled};if(monster?.userData){for(const k of ['emptySpaceDebugLine','blockedSpaceDebugLine','actualMoveDebugLine'])if(monster.userData[k])monster.userData[k].visible=cameraGizmosEnabled}locustCamToggle.textContent='CAMERA GIZMOS: '+(cameraGizmosEnabled?'ON':'OFF')});const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'){flashlight.intensity=flashlight.intensity?0:5.2}if((e.code==='KeyG'||e.code==='KeyV')&&!e.repeat){cameraGizmosEnabled=!cameraGizmosEnabled;if(monster?.userData?.cameraGizmo)monster.userData.cameraGizmo.visible=cameraGizmosEnabled;if(monster?.userData?.cameraScanLine)monster.userData.cameraScanLine.visible=cameraGizmosEnabled}});addEventListener('keyup',e=>keys[e.code]=false);
 let yaw=0,pitch=0,locked=false,monsterSteerYaw=null,monsterStuckTime=0,monsterRecoveryYaw=null,monsterRecoveryUntil=0;const start=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();renderer.domElement.addEventListener('click',()=>{if(start.dataset.started==='yes'&&document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)start.style.display='none';else if(start.dataset.started!=='yes')start.style.display='grid'});start.dataset.started='yes';
 document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0018;pitch=THREE.MathUtils.clamp(pitch,-1.25,1.25)});
 const player=new THREE.Vector3(0,1.7,0),clock=new THREE.Clock();let monster=null,mixer=null,actions={},activeAction=null,monsterState='stalk',lastSeen=0,spawned=false,playerDead=false,respawnAt=0;
@@ -57,6 +57,20 @@ function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
  }return true
 }
 
+function locustSteeringLine(ud,key,color){
+ if(!ud[key]){const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);const material=new THREE.LineBasicMaterial({color,transparent:true,opacity:.95,depthTest:false});ud[key]=new THREE.Line(geometry,material);ud[key].renderOrder=1001;scene.add(ud[key])}
+ return ud[key];
+}
+function updateLocustSteeringDebug(actor,emptyYaw,actualYaw,obstacles){
+ const ud=actor.userData||(actor.userData={}),origin=new THREE.Vector3(actor.position.x,.12,actor.position.z);
+ const green=locustSteeringLine(ud,'emptySpaceDebugLine',0x35ff72),white=locustSteeringLine(ud,'actualMoveDebugLine',0xffffff),red=locustSteeringLine(ud,'blockedSpaceDebugLine',0xff3548);
+ const point=(yaw,length)=>new THREE.Vector3(origin.x+Math.sin(yaw)*length,.12,origin.z+Math.cos(yaw)*length);
+ green.geometry.setFromPoints([origin,point(emptyYaw,5.5)]);white.geometry.setFromPoints([origin,point(actualYaw,3.5)]);
+ let nearest=null,nearestD=Infinity;
+ for(const o of (obstacles||[])){const x=(o.ax+o.bx)*.5,z=(o.az+o.bz)*.5,d=(x-origin.x)**2+(z-origin.z)**2;if(d<nearestD){nearestD=d;nearest={x,z}}}
+ red.visible=!!nearest&&nearestD<196;if(nearest)red.geometry.setFromPoints([origin,new THREE.Vector3(nearest.x,.12,nearest.z)]);
+ for(const line of [green,white,red])line.visible=cameraGizmosEnabled;
+}
 function smoothAgentMouseLook(cam,ud,point,dt,initialYaw){
  const state=ud.agentMouseLook||(ud.agentMouseLook={yaw:Number.isFinite(cam.rotation.y)?cam.rotation.y:initialYaw,pitch:Number.isFinite(cam.rotation.x)?cam.rotation.x:-.08});
  const dx=point.x-cam.position.x,dz=point.z-cam.position.z,dy=point.y-cam.position.y;
@@ -108,6 +122,7 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  chosenYaw=Math.atan2(cameraForward.x,cameraForward.z);
  ud.clearSpaceScanYaw=chosenYaw;ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=true;
  ud.fullScreenObstacleCount=projected.length;ud.navigationMode='full-screen-empty-space';
+ updateLocustSteeringDebug(actor,chosenYaw,actor.rotation.y,obstacles);
  if(cameraGizmosEnabled){
   if(!ud.cameraGizmo){ud.cameraGizmo=new THREE.CameraHelper(cam);ud.cameraGizmo.material.depthTest=false;ud.cameraGizmo.material.transparent=true;ud.cameraGizmo.renderOrder=999;ud.cameraGizmo.frustumCulled=false;scene.add(ud.cameraGizmo)}
   ud.cameraGizmo.visible=true;ud.cameraGizmo.update();
@@ -156,6 +171,7 @@ function updateMonster(dt,t){
    if(moved){
     const nx=oldX+Math.sin(moveYaw)*moveStep,nz=oldZ+Math.cos(moveYaw)*moveStep;
     monster.position.set(nx,0,nz);monster.rotation.y=moveYaw;monsterSteerYaw=moveYaw;
+    updateLocustSteeringDebug(monster,base,moveYaw,nearbyObstacles(oldX,oldZ,18));
     // Keep the perspective camera pointed along the exact validated movement
     // heading so its view and the Locust body can never disagree.
     const ud=monster.userData||(monster.userData={}),cam=ud.clearSpaceLookCamera;
