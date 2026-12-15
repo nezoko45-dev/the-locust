@@ -87,7 +87,8 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
   if(front&&right>=-1&&left<=1&&top>=-1&&bottom<=1)projected.push({left:Math.max(-1,left),right:Math.min(1,right),bottom:Math.max(-1,bottom),top:Math.min(1,top)});
  }
  let chosenYaw=targetYaw,best=-Infinity;
- if(projected.length)for(let i=0;i<41;i++){
+ // Scan every screen direction every frame. Nearby objects only mark blocked screen area; they never gate steering.
+ for(let i=0;i<41;i++){
   const sx=-1+i*.05,intervals=[];
   for(const r of projected)if(sx>=r.left-.008&&sx<=r.right+.008)intervals.push([Math.max(-1,r.bottom-.008),Math.min(1,r.top+.008)]);
   intervals.sort((a,b)=>a[0]-b[0]);let covered=0,lo=-2,hi=-2;
@@ -104,7 +105,7 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const lookPoint={x:p.x+Math.sin(chosenYaw)*look,y:p.y+.8,z:p.z+Math.cos(chosenYaw)*look};
  smoothAgentMouseLook(cam,ud,lookPoint,frameDt,chosenYaw+Math.PI);cam.updateMatrixWorld(true);
  ud.clearSpaceScanYaw=chosenYaw;ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=true;
- ud.fullScreenObstacleCount=projected.length;ud.navigationMode=projected.length?'full-screen-empty-space':'direct-target-chase';
+ ud.fullScreenObstacleCount=projected.length;ud.navigationMode='full-screen-empty-space';
  if(cameraGizmosEnabled){
   if(!ud.cameraGizmo){ud.cameraGizmo=new THREE.CameraHelper(cam);ud.cameraGizmo.material.depthTest=false;ud.cameraGizmo.material.transparent=true;ud.cameraGizmo.renderOrder=999;ud.cameraGizmo.frustumCulled=false;scene.add(ud.cameraGizmo)}
   ud.cameraGizmo.visible=true;ud.cameraGizmo.update();
