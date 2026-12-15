@@ -126,20 +126,20 @@ function updateMonster(dt,t){
  else{
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
+  // Use the full-screen camera result directly. No candidate waypoint or
+  // trail distance is allowed to limit movement.
   const preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
-  const waypoint=monster.userData.clearSpaceScanWaypoint;
-  const waypointDistance=waypoint?Math.hypot(waypoint.x-oldX,waypoint.z-oldZ):Infinity;
-  const step=Math.min(speed*dt,Math.max(0,dist-1.1),waypoint?waypointDistance:.999999);
+  const step=Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
   if(Number.isFinite(preferred)&&step>0){
    const nx=oldX+Math.sin(preferred)*step,nz=oldZ+Math.cos(preferred)*step;
    if(monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ)){
-    monster.position.set(nx,0,nz);monster.rotation.y=preferred;monsterSteerYaw=preferred;monsterStuckTime=0;
+    monster.position.set(nx,0,nz);monster.rotation.y=preferred;monsterSteerYaw=preferred;
+    monsterStuckTime=0;monster.userData.navigationMode='full-screen-empty-space-moving';
    }else{
-    monsterStuckTime+=dt;monster.userData.clearSpaceScanning=true;monster.userData.clearSpaceScanYaw=preferred+dt*5.2;
+    monsterStuckTime+=dt;monster.userData.navigationMode='full-screen-direction-collision';
    }
   }else{
-   monsterStuckTime=0;monster.userData.navigationMode='camera-looking-for-clear-space';
-   // Hold position while the perspective camera sweeps for an open corridor.
+   monsterStuckTime=0;monster.userData.navigationMode='full-screen-no-valid-direction';
   }
  }
  if(mixer)mixer.update(dt);
