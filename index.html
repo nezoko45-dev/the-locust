@@ -112,6 +112,8 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const targetLook={x:p.x+Math.sin(targetYaw)*8,y:p.y+.8,z:p.z+Math.cos(targetYaw)*8};
  smoothAgentMouseLook(cam,ud,targetLook,frameDt,targetYaw+Math.PI);cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
  const obstacles=nearbyObstacles(p.x,p.z,18),projected=[];
+ // Independent sensor camera: look at the nearest wall, not where the body faces.
+ let nearestWall=null,nearestWallD=Infinity;for(const o of obstacles){const wx=(o.ax+o.bx)*.5,wz=(o.az+o.bz)*.5,d=(wx-p.x)**2+(wz-p.z)**2;if(d>0.04&&d<nearestWallD){nearestWallD=d;nearestWall={x:wx,y:p.y+.8,z:wz}}}if(nearestWall){smoothAgentMouseLook(cam,ud,nearestWall,frameDt,targetYaw+Math.PI);cam.updateMatrixWorld(true)}
  const wallTraceYaw=cameraWallTraceYaw(p.x,p.z,targetYaw,obstacles.map(o=>({minX:Math.min(o.ax,o.bx),maxX:Math.max(o.ax,o.bx),minZ:Math.min(o.az,o.bz),maxZ:Math.max(o.az,o.bz)})),radius+.18);
  for(const o of obstacles){
   if(o.yMin>bodyHeight||o.yMax<.05)continue;
@@ -138,10 +140,9 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
   const empty=1-Math.min(1,covered/2),progress=vx*Math.sin(targetYaw)+vz*Math.cos(targetYaw),wallBias=wallTraceYaw===null?0:Math.max(-1,Math.cos(Math.atan2(vx,vz)-wallTraceYaw)),score=empty*5+progress*1.4+wallBias*3-Math.abs(sx)*.01;
   if(score>best){best=score;chosenYaw=Math.atan2(vx,vz)}
  }
- const lookPoint={x:p.x+Math.sin(chosenYaw)*look,y:p.y+.8,z:p.z+Math.cos(chosenYaw)*look};
- smoothAgentMouseLook(cam,ud,lookPoint,frameDt,chosenYaw+Math.PI);cam.updateMatrixWorld(true);
- const cameraForward=new THREE.Vector3();cam.getWorldDirection(cameraForward);cameraForward.y=0;cameraForward.normalize();
- chosenYaw=Math.atan2(cameraForward.x,cameraForward.z);
+ if(projected.length){if(!Number.isFinite(ud.cameraObjectDirectionLockYaw))ud.cameraObjectDirectionLockYaw=chosenYaw;chosenYaw=ud.cameraObjectDirectionLockYaw}else{ud.cameraObjectDirectionLockYaw=null}
+ // Keep the sensor camera aimed at the nearest wall; body steering is independent.
+ cam.updateMatrixWorld(true);
  ud.clearSpaceScanYaw=chosenYaw;ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=true;
  ud.fullScreenObstacleCount=projected.length;ud.navigationMode='full-screen-empty-space';
  updateLocustSteeringDebug(actor,chosenYaw,actor.rotation.y,obstacles);
