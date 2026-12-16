@@ -155,6 +155,7 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  if(nearestWallCameraLocked){if(!Number.isFinite(ud.cameraObjectDirectionLockYaw))ud.cameraObjectDirectionLockYaw=chosenYaw;chosenYaw=ud.cameraObjectDirectionLockYaw}else ud.cameraObjectDirectionLockYaw=null
  // Keep the sensor camera aimed at the nearest wall; body steering is independent.
  cam.updateMatrixWorld(true);
+ if(activeSample)chosenYaw=Math.atan2(activeSample.x-p.x,activeSample.z-p.z);
  ud.clearSpaceScanYaw=chosenYaw;ud.clearSpaceScanning=false;ud.clearSpaceScanActive=false;ud.clearSpaceScanComplete=true;
  ud.fullScreenObstacleCount=projected.length;ud.navigationMode='full-screen-empty-space';
  updateLocustSteeringDebug(actor,chosenYaw,actor.rotation.y,obstacles);
