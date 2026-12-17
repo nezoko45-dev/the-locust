@@ -158,6 +158,14 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const nearestWallDirection=nearestWall?new THREE.Vector3(nearestWall.x-cam.position.x,nearestWall.y-cam.position.y,nearestWall.z-cam.position.z).normalize():null;
  const nearestWallCameraLocked=!!nearestWallDirection&&cameraForward.dot(nearestWallDirection)>.88;
  ud.nearestWallCameraLocked=nearestWallCameraLocked;
+ // A target-ray wall hit means the wall has not ended yet: trace its tangent.
+ // Once the target corridor no longer intersects that wall, cameraWallTraceYaw
+ // returns null and the NPC immediately resumes empty-screen-space pursuit.
+ if(wallTraceYaw!==null){
+  const tx=Math.sin(wallTraceYaw),tz=Math.cos(wallTraceYaw);
+  const probe=Math.min(.9,Math.max(.35,7*frameDt));
+  if(monsterMoveClear(p.x+tx*probe,p.z+tz*probe,radius,bodyHeight,p.x,p.z))chosenYaw=wallTraceYaw;
+ }
  // Steer toward empty screen space first; only lock when the sensor camera is aimed at the nearest wall.
  if(nearestWallCameraLocked){if(!Number.isFinite(ud.cameraObjectDirectionLockYaw))ud.cameraObjectDirectionLockYaw=chosenYaw;chosenYaw=ud.cameraObjectDirectionLockYaw}else ud.cameraObjectDirectionLockYaw=null
  // Keep the sensor camera aimed at the nearest wall; body steering is independent.
