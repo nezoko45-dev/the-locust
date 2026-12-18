@@ -62,9 +62,14 @@ function locustMergeChunkFloorGeometry(meshes){
  if(!positions.length)return null;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
 }
 function locustRebuildJoinedFloorMask(){
- const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);if(!sourceMasks.length)return;
- const geo=locustMergeChunkFloorGeometry(sourceMasks);if(!geo)return;
+ const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
+ const geo=locustMergeChunkFloorGeometry(sourceMasks);
+ if(!geo){
+  if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere()}
+  return;
+ }
  if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x00ff9d,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.88:0,depthWrite:false,depthTest:true}));locustJoinedFloorMask.name='Locust_SingleGroundPlane_WithCutouts';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});locustJoinedFloorMask.frustumCulled=false;scene.add(locustJoinedFloorMask)}else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo}
+ locustJoinedFloorMask.updateMatrixWorld(true);
 }
 
 function buildChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);g.userData.colliders=[];world.add(g);const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
@@ -126,22 +131,21 @@ function updateLocustSteeringDebug(actor,emptyYaw,actualYaw,obstacles){
 }
 let locustFloorMasksVisible=false;
 function locustJoinedFloorMaskRay(actor,dx=0,dz=0,reach=24){
- // All chunk cutout masks are merged into ONE world-space mesh. Raycast
- // that single triangulated surface so holes remain holes across chunk seams.
+ // This is the ONLY floor-coverage query used by Locust movement.
+ // Raycast the combined world-space cutout mesh directly; do not filter its
+ // hits through obstacle collision tests (those run separately at move time).
  const mask=locustJoinedFloorMask;
- if(!mask?.geometry)return null;
+ if(!mask||!mask.geometry||!mask.geometry.attributes?.position||!mask.geometry.attributes.position.count)return null;
  const p=actor.position,origin=new THREE.Vector3(p.x+dx,Math.max(p.y+12,12),p.z+dz);
  locustNavigationRaycaster.set(origin,new THREE.Vector3(0,-1,0));
  locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=Math.max(24,reach);
- mask.visible=true;mask.updateMatrixWorld(true);
+ mask.visible=true;
+ mask.updateMatrixWorld(true);
  const hits=locustNavigationRaycaster.intersectObject(mask,false);
- if(!hits.length)return null;
- // The merged mesh defines the walkable surface; collider capsules remain
- // authoritative so no triangle accidentally authorizes a tree/branch footprint.
- for(const hit of hits){
-  if(bodyClear(hit.point.x,hit.point.z,.82,2.8))return hit;
- }
- return null;
+ actor.userData.floorMaskMeshName=mask.name;
+ actor.userData.floorMaskRayCalls=(actor.userData.floorMaskRayCalls||0)+1;
+ actor.userData.floorMaskLastHit=hits.length>0;
+ return hits.length?hits[0]:null;
 }
 function locustJoinedFloorMaskAhead(actor,yaw,distance=1.5){
  return locustJoinedFloorMaskRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
