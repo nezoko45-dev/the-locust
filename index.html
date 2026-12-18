@@ -187,22 +187,31 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  const ud=actor.userData||(actor.userData={}),hit=locustTargetRay(actor,targetYaw,targetDistance);
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null,lockPending:false,hasBeenOffMask:false});
  const underfootHit=locustJoinedFloorMaskRay(actor,0,0,5);
- if(!underfootHit){
-  const nearest=locustFindNearestRemainingMaskPoint(actor,6.5);
-  if(!nearest){ud.navigationMode='off-mask-no-remaining-floor';return null}
-  const recoveryYaw=nearest.yaw;
-  // Keep the return heading committed until the mask is actually regained.
-  // Re-sample only when the current short movement segment becomes blocked.
-  if(!Number.isFinite(state.lockedYaw)||!monsterMoveClear(
-    actor.position.x+Math.sin(state.lockedYaw)*Math.min(speed*Math.max(dt,0),.28),
-    actor.position.z+Math.cos(state.lockedYaw)*Math.min(speed*Math.max(dt,0),.28),
-    radius,bodyHeight,actor.position.x,actor.position.z
-  ))state.lockedYaw=recoveryYaw;
-  state.lockPending=false;state.hasBeenOffMask=true;
-  ud.navigationMode='off-mask-return-to-remaining-mask';ud.navigationRecoveryTarget=nearest;
-  return state.lockedYaw;
+ if(underfootHit){
+  // Continuously record the exact last known walkable point on the joined mask.
+  // This is the recovery destination if the Locust later steps into a cutout.
+  ud.lastValidMaskPosition={x:underfootHit.point.x,z:underfootHit.point.z};
  }
- if(state.hasBeenOffMask){state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;state.side=0;state.index=0;ud.navigationRecoveryTarget=null}
+ if(!underfootHit){
+  let returnPoint=ud.lastValidMaskPosition;
+  // If the Locust spawned outside loaded mask coverage, seed the record once
+  // from the nearest joined-mask point, then keep that exact destination.
+  if(!returnPoint){
+   const seed=locustFindNearestRemainingMaskPoint(actor,6.5);
+   if(seed)returnPoint=ud.lastValidMaskPosition={x:seed.x,z:seed.z};
+  }
+  if(!returnPoint){ud.navigationMode='off-mask-no-recorded-mask-position';return null}
+  const toX=returnPoint.x-actor.position.x,toZ=returnPoint.z-actor.position.z;
+  const recoveryYaw=Math.atan2(toX,toZ);
+  state.lockedYaw=recoveryYaw;state.lockPending=false;state.hasBeenOffMask=true;
+  ud.navigationMode='off-mask-return-to-recorded-mask-position';
+  ud.navigationRecoveryTarget={x:returnPoint.x,z:returnPoint.z};
+  return recoveryYaw;
+ }
+ if(state.hasBeenOffMask){
+  state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;
+  state.side=0;state.index=0;ud.navigationRecoveryTarget=null;
+ }
  const stepDistance=Math.min(speed*Math.max(dt,0),Math.max(0,targetDistance-1.1));
  const directMaskClear=!!underfootHit&&locustMaskPathClear(actor,Math.sin(targetYaw)*stepDistance,Math.cos(targetYaw)*stepDistance);
  if(state.lockedYaw!==null){
@@ -212,11 +221,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  ud.navigationRayHit=directMaskClear;ud.navigationRayPoint=directMaskClear?underfootHit.point.clone():null;ud.floorMaskRingDetectedCutout=false;
  if(directMaskClear){state.side=0;state.index=0;return targetYaw}
  const offsets=[35,65,90,125,155,180];
- if(state.sideFailed){
-  state.side=-state.side;
-  state.index=0;
-  state.sideFailed=false;
- }
+ if(state.sideFailed){state.side=-state.side;state.index=0;state.sideFailed=false}
  if(!state.side){
   if(hit?.face){
    const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
@@ -225,22 +230,13 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   }else state.side=1;
   state.index=0;
  }
- // Evaluate ONLY the committed side during this steering pass.
- // If every remaining angle on this side misses the floor mask, defer
- // switching sides until the next pass instead of probing both sides now.
+ // Evaluate only the committed tangent side.
  for(let i=state.index;i<offsets.length;i++){
   const candidateYaw=targetYaw+state.side*offsets[i]*Math.PI/180;
   const floor=locustJoinedFloorMaskAhead(actor,candidateYaw,2.6);
   if(!floor)continue;
   state.index=i;
-  const underfoot=locustJoinedFloorMaskRay(actor,0,0,5);
-  if(underfoot){
-   // Ring detection starts a detour while still on walkable floor, without
-   // forcing a persistent off-mask heading lock prematurely.
-   state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;
-  }else{
-   state.lockedYaw=candidateYaw;state.lockPending=false;state.hasBeenOffMask=true;
-  }
+  state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;
   return candidateYaw;
  }
  state.sideFailed=true;
@@ -257,7 +253,8 @@ function updateMonster(dt,t){
   // Navigation is exclusively raycast-driven: target ray + floor-mask ray.
   // Missing floor mask commits the Locust to tangent steering until it reconnects.
   const preferred=locustRaycastSteeringYaw(monster,targetYaw,.82,2.8,dt,speed,dist);
-  const step=Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
+  const recoveringOffMask=monster.userData?.navigationMode==='off-mask-return-to-recorded-mask-position';
+  const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
   if(step>0){
    // A heading is accepted only after floor-mask ray validation at its movement point.
    // A committed tangent heading may cross off-mask space until it reconnects.
