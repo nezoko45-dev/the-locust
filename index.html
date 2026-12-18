@@ -160,9 +160,27 @@ function locustTargetRay(actor,targetYaw,targetDistance){
  const hits=locustTargetRaycaster.intersectObject(world,true).filter(h=>h.object.userData.navObstacle);
  return hits[0]||null;
 }
-function locustFindNearestRemainingMaskPoint(actor,maxDistance=6.5){
+function locustFindNearestRemainingMaskPoint(actor,maxDistance=6.5,moveDistance=.28){
  const p=actor.position;let best=null,bestD=Infinity;
- for(let i=0;i<36;i++){const a=i*Math.PI*2/36,dx=Math.sin(a),dz=Math.cos(a);for(let d=.12;d<=maxDistance;d+=.12){const hit=locustJoinedFloorMaskRay(actor,dx*d,dz*d,5);if(hit){if(d<bestD){bestD=d;best={x:p.x+dx*d,z:p.z+dz*d,distance:d}}break}}}
+ // Search the whole surrounding mask, but only select a return direction whose
+ // first movement segment is physically clear. This prevents choosing a nearby
+ // patch of floor on the far side of a trunk/branch that blocks all movement.
+ for(let i=0;i<72;i++){
+  const a=i*Math.PI*2/72,dx=Math.sin(a),dz=Math.cos(a);
+  for(let d=.12;d<=maxDistance;d+=.12){
+   const hit=locustJoinedFloorMaskRay(actor,dx*d,dz*d,5);
+   if(!hit)continue;
+   if(d<bestD){
+    const yaw=Math.atan2(hit.point.x-p.x,hit.point.z-p.z);
+    const test=Math.min(moveDistance,d);
+    const tx=p.x+Math.sin(yaw)*test,tz=p.z+Math.cos(yaw)*test;
+    if(monsterMoveClear(tx,tz,.82,2.8,p.x,p.z)){
+     bestD=d;best={x:hit.point.x,z:hit.point.z,distance:d,yaw};
+    }
+   }
+   break;
+  }
+ }
  return best;
 }
 function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
@@ -172,12 +190,19 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  if(!underfootHit){
   const nearest=locustFindNearestRemainingMaskPoint(actor,6.5);
   if(!nearest){ud.navigationMode='off-mask-no-remaining-floor';return null}
-  const recoveryYaw=Math.atan2(nearest.x-actor.position.x,nearest.z-actor.position.z);
-  state.lockedYaw=recoveryYaw;state.lockPending=false;state.hasBeenOffMask=true;
+  const recoveryYaw=nearest.yaw;
+  // Keep the return heading committed until the mask is actually regained.
+  // Re-sample only when the current short movement segment becomes blocked.
+  if(!Number.isFinite(state.lockedYaw)||!monsterMoveClear(
+    actor.position.x+Math.sin(state.lockedYaw)*Math.min(speed*Math.max(dt,0),.28),
+    actor.position.z+Math.cos(state.lockedYaw)*Math.min(speed*Math.max(dt,0),.28),
+    radius,bodyHeight,actor.position.x,actor.position.z
+  ))state.lockedYaw=recoveryYaw;
+  state.lockPending=false;state.hasBeenOffMask=true;
   ud.navigationMode='off-mask-return-to-remaining-mask';ud.navigationRecoveryTarget=nearest;
-  return recoveryYaw;
+  return state.lockedYaw;
  }
- if(state.hasBeenOffMask){state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;state.side=0;state.index=0}
+ if(state.hasBeenOffMask){state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;state.side=0;state.index=0;ud.navigationRecoveryTarget=null}
  const stepDistance=Math.min(speed*Math.max(dt,0),Math.max(0,targetDistance-1.1));
  const directMaskClear=!!underfootHit&&locustMaskPathClear(actor,Math.sin(targetYaw)*stepDistance,Math.cos(targetYaw)*stepDistance);
  if(state.lockedYaw!==null){
