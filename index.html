@@ -61,7 +61,7 @@ function locustRebuildJoinedFloorMask(){
  const loaded=new Set(records.map(([k])=>k));
  for(let x=minCX;x<=maxCX;x++)for(let z=minCZ;z<=maxCZ;z++)if(!loaded.has(x+','+z)){const h=new THREE.Path(),l=x*CHUNK,t=z*CHUNK,r=l+CHUNK,b=t+CHUNK;h.moveTo(l,-t);h.lineTo(l,-b);h.lineTo(r,-b);h.lineTo(r,-t);h.closePath();shape.holes.push(h)}
  for(const [,g] of records)for(const o of g.userData.colliders||[]){const x=(o.ax+o.bx)*.5,z=(o.az+o.bz)*.5,r=o.r+.34;const h=new THREE.Path();h.absarc(x,-z,r,0,Math.PI*2,true);shape.holes.push(h)}
- const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);geo.translate(0,-.065,0);
+ const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);geo.translate(0,-.04,0);
  if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.32:0,depthWrite:false}));locustJoinedFloorMask.name='Locust_SingleGroundPlane_WithCutouts';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});locustJoinedFloorMask.frustumCulled=false;world.add(locustJoinedFloorMask)}else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo}
 }
 function buildChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);g.userData.colliders=[];world.add(g);const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
