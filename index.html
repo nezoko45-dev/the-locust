@@ -163,8 +163,14 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   const underfootHit=locustJoinedFloorMaskRay(actor,0,0,5);
   if(!underfootHit)state.hasBeenOffMask=true;
   else if(state.hasBeenOffMask){
+   // Reacquired the combined floor mask: drop tangent mode and immediately
+   // calculate a fresh heading from the Locust's current position to player.
    state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;state.hasBeenOffMask=false;
-   return targetYaw;
+   const retargetDx=player.x-actor.position.x,retargetDz=player.z-actor.position.z;
+   const retargetYaw=Math.atan2(retargetDx,retargetDz);
+   ud.navigationMode='raycast-mask-reacquired-retarget-player';
+   ud.navigationRayHit=true;
+   return retargetYaw;
   }
   return state.lockedYaw;
  }
