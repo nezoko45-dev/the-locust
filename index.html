@@ -209,8 +209,10 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   return state.lockedYaw;
  }
  if(!hit){
-  const floor=locustFloorMaskRay(actor,Math.sin(targetYaw),Math.cos(targetYaw),Math.min(8,targetDistance));
-  if(floor){state.side=0;state.index=0;return targetYaw}
+  // Probe the floor several steps ahead with a vertical ray. The shallow
+  // forward ray can skim over a missing section and only hit floor beyond it.
+  const floorAhead=locustFloorMaskAhead(actor,targetYaw,2.6);
+  if(floorAhead){state.side=0;state.index=0;return targetYaw}
  }
  const offsets=[35,65,90,125,155,180];
  if(!state.side){
@@ -224,7 +226,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  const testSide=side=>{
   for(let i=state.index;i<offsets.length;i++){
    const yaw=targetYaw+side*offsets[i]*Math.PI/180;
-   const floor=locustFloorMaskRay(actor,Math.sin(yaw),Math.cos(yaw),Math.min(7,Math.max(2,targetDistance)));
+   const floor=locustFloorMaskAhead(actor,yaw,2.6);
    if(!floor)continue;
    state.side=side;state.index=i;state.lockedYaw=yaw;state.lockPending=true;return yaw;
   }
