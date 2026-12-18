@@ -120,7 +120,7 @@ for(let i=0;i<2;i++){const seed=(cx*9137+cz*7919+i*1777)>>>0;const x=seeded(seed
 // Build an invisible physical floor mask: tree/branch footprints are literal holes.
  const floorShape=new THREE.Shape();floorShape.moveTo(0,0);floorShape.lineTo(CHUNK,0);floorShape.lineTo(CHUNK,-CHUNK);floorShape.lineTo(0,-CHUNK);floorShape.closePath();
  for(const o of g.userData.colliders){
-  const ax=o.ax-cx*CHUNK,ay=-(o.az-cz*CHUNK),bx=o.bx-cx*CHUNK,by=-(o.bz-cz*CHUNK),r=o.r+.12;
+  const ax=o.ax-cx*CHUNK,ay=-(o.az-cz*CHUNK),bx=o.bx-cx*CHUNK,by=-(o.bz-cz*CHUNK),r=o.r+.20;
   const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
   if(len<1e-5){hole.absarc(ax,ay,r,0,Math.PI*2,true)}
   else{
