@@ -67,7 +67,7 @@ function locustRebuildJoinedFloorMask(){
  if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.32:0,depthWrite:false}));locustJoinedFloorMask.name='Locust_SingleGroundPlane_WithCutouts';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});locustJoinedFloorMask.frustumCulled=false;scene.add(locustJoinedFloorMask)}else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo}
 }
 
-function buildChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);g.userData.colliders=[];world.add(g);const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.userData.navigationPhysicalFloor=true;floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
+function buildChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);g.userData.colliders=[];world.add(g);const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
 for(let i=0;i<10;i++){const seed=(cx*73856093+cz*19349663+i*83492791)>>>0;let x=seeded(seed)*CHUNK,z=seeded(seed+9)*CHUNK;if(Math.hypot(cx*CHUNK+x,cz*CHUNK+z)<8)continue;makeTree(g,x,z,seed)}
 // scattered fallen limbs
 for(let i=0;i<2;i++){const seed=(cx*9137+cz*7919+i*1777)>>>0;const x=seeded(seed)*CHUNK,z=seeded(seed+2)*CHUNK,a=new THREE.Vector3(x,.35,z),b=new THREE.Vector3(x+(seeded(seed+3)-.5)*8,.2,z+(seeded(seed+4)-.5)*8);beam(a,b,.17,branchMat,g)}
@@ -125,32 +125,26 @@ function updateLocustSteeringDebug(actor,emptyYaw,actualYaw,obstacles){
  for(const line of [green,white,red])line.visible=locustSteeringGizmosEnabled;
 }
 let locustFloorMasksVisible=false;
-function locustPhysicalFloorRay(actor,dx=0,dz=0,reach=24){
- // Raycast the actual ground PlaneGeometry meshes used by the world.
- // The generated floor masks remain visualization-only and never decide
- // whether the Locust has physical ground beneath a navigation point.
+function locustJoinedFloorMaskRay(actor,dx=0,dz=0,reach=24){
+ // All chunk cutout masks are merged into ONE world-space mesh. Raycast
+ // that single triangulated surface so holes remain holes across chunk seams.
+ const mask=locustJoinedFloorMask;
+ if(!mask?.geometry)return null;
  const p=actor.position,origin=new THREE.Vector3(p.x+dx,Math.max(p.y+12,12),p.z+dz);
  locustNavigationRaycaster.set(origin,new THREE.Vector3(0,-1,0));
  locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=Math.max(24,reach);
- const physicalFloors=[];
- for(const g of chunks.values()){
-  const floor=g.children.find(child=>child.userData?.navigationPhysicalFloor);
-  if(!floor)continue;
-  g.updateWorldMatrix(true,true);floor.updateWorldMatrix(true,false);
-  physicalFloors.push(floor);
- }
- if(!physicalFloors.length)return null;
- const hits=locustNavigationRaycaster.intersectObjects(physicalFloors,false);
+ mask.visible=true;mask.updateMatrixWorld(true);
+ const hits=locustNavigationRaycaster.intersectObject(mask,false);
  if(!hits.length)return null;
- // A physical floor hit is usable only when the Locust's full body footprint
- // is clear of the real tree/branch collider capsules at that XZ location.
+ // The merged mesh defines the walkable surface; collider capsules remain
+ // authoritative so no triangle accidentally authorizes a tree/branch footprint.
  for(const hit of hits){
   if(bodyClear(hit.point.x,hit.point.z,.82,2.8))return hit;
  }
  return null;
 }
-function locustPhysicalFloorAhead(actor,yaw,distance=1.5){
- return locustPhysicalFloorRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
+function locustJoinedFloorMaskAhead(actor,yaw,distance=1.5){
+ return locustJoinedFloorMaskRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
 }
 function locustTargetRay(actor,targetYaw,targetDistance){
  const p=actor.position,origin=new THREE.Vector3(p.x,.9,p.z),direction=new THREE.Vector3(Math.sin(targetYaw),0,Math.cos(targetYaw));
@@ -167,7 +161,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  if(state.lockedYaw!==null){
   if(state.lockPending){state.lockPending=false;return state.lockedYaw}
   // Unlock only after the actor itself has returned onto the walkable mask.
-  if(locustPhysicalFloorRay(actor,0,0,5)){
+  if(locustJoinedFloorMaskRay(actor,0,0,5)){
    state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;
    return targetYaw;
   }
@@ -176,7 +170,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  // Probe just beyond the next movement step. A long look-ahead can hit
  // walkable ground beyond a cutout and incorrectly authorize movement into it.
  const navProbeDistance=Math.max(.35,Math.min(.9,speed*Math.max(dt,0)+.08));
- const targetFloorHit=locustPhysicalFloorAhead(actor,targetYaw,navProbeDistance);
+ const targetFloorHit=locustJoinedFloorMaskAhead(actor,targetYaw,navProbeDistance);
  ud.navigationRayHit=!!targetFloorHit;ud.navigationRayPoint=targetFloorHit?.point?.clone()||null;
  if(targetFloorHit){
   state.side=0;state.index=0;
@@ -201,7 +195,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  // switching sides until the next pass instead of probing both sides now.
  for(let i=state.index;i<offsets.length;i++){
   const candidateYaw=targetYaw+state.side*offsets[i]*Math.PI/180;
-  const floor=locustPhysicalFloorAhead(actor,candidateYaw,2.6);
+  const floor=locustJoinedFloorMaskAhead(actor,candidateYaw,2.6);
   if(!floor)continue;
   state.index=i;state.lockedYaw=candidateYaw;state.lockPending=true;
   return candidateYaw;
@@ -234,7 +228,7 @@ function updateMonster(dt,t){
      // Normal chase must have floor-mask coverage at the exact candidate
      // position. Tangent lock is the deliberate exception: it keeps moving
      // in its committed direction while traversing an off-mask detour.
-     if(!tangentActive&&!locustPhysicalFloorRay(monster,nx-oldX,nz-oldZ,5))continue;
+     if(!tangentActive&&!locustJoinedFloorMaskRay(monster,nx-oldX,nz-oldZ,5))continue;
      moveYaw=base;moveStep=attempt;moved=true;break;
     }
    }
