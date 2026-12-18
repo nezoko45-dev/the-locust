@@ -267,7 +267,7 @@ function updateMonster(dt,t){
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
   // Navigation uses direct joined-mask geometry checks and collider-based obstacle clearance.
   const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist);
-  const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
+  const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-1.1));
   if(step>0){
    // A heading is accepted only after joined-mask geometry validation at its movement point.
    const base=preferred;
