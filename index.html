@@ -171,7 +171,28 @@ function updateLocustSteeringDebug(actor,emptyYaw,actualYaw,obstacles){
  for(const line of [green,white,red])line.visible=locustSteeringGizmosEnabled;
 }
 let locustFloorMasksVisible=false;
-function locustMaskPathClear(actor,dx,dz,spacing=.12){const p=actor.position,distance=Math.hypot(dx,dz),steps=Math.max(1,Math.ceil(distance/spacing));for(let i=1;i<=steps;i++){const t=i/steps;if(!locustJoinedFloorMaskAt(p.x+dx*t,p.z+dz*t))return false}return true}
+function locustFloorMaskRayHit(x,z,actor){
+ if(!locustJoinedFloorMask?.geometry?.attributes?.position)return null;
+ const ray=actor.userData.floorMaskRaycaster||(actor.userData.floorMaskRaycaster=new THREE.Raycaster());
+ ray.set(new THREE.Vector3(x,actor.position.y+4,z),new THREE.Vector3(0,-1,0));ray.near=0;ray.far=12;
+ return ray.intersectObject(locustJoinedFloorMask,false)[0]||null;
+}
+function locustFloorMaskTangentYaw(actor,targetYaw){
+ const offsets=[28,48,70,95,125,155,180];
+ const state=actor.userData.tangentLock||(actor.userData.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
+ if(!state.side)state.side=1;
+ for(let i=state.index||0;i<offsets.length;i++){
+  const yaw=targetYaw+state.side*offsets[i]*Math.PI/180,x=actor.position.x+Math.sin(yaw)*1.35,z=actor.position.z+Math.cos(yaw)*1.35;
+  if(locustFloorMaskRayHit(x,z,actor)){state.index=i;state.lockedYaw=yaw;return yaw}
+ }
+ state.side=-state.side;state.index=0;
+ for(let i=0;i<offsets.length;i++){
+  const yaw=targetYaw+state.side*offsets[i]*Math.PI/180,x=actor.position.x+Math.sin(yaw)*1.35,z=actor.position.z+Math.cos(yaw)*1.35;
+  if(locustFloorMaskRayHit(x,z,actor)){state.index=i;state.lockedYaw=yaw;return yaw}
+ }
+ return null;
+}
+function locustMaskPathClear(actor,dx,dz,spacing=.12){const p=actor.position,distance=Math.hypot(dx,dz),steps=Math.max(1,Math.ceil(distance/spacing));for(let i=1;i<=steps;i++){const t=i/steps;if(!locustFloorMaskRayHit(p.x+dx*t,p.z+dz*t,actor))return false}return true}
 function locustTargetBlocker(actor,targetYaw,targetDistance){
  const p=actor.position,dx=Math.sin(targetYaw),dz=Math.cos(targetYaw),near=nearbyObstacles(p.x,p.z,Math.max(2,targetDistance)),step=.12;
  for(let d=.12;d<targetDistance-.9;d+=step){const x=p.x+dx*d,z=p.z+dz*d;for(const o of near){if(o.yMin>2.8||o.yMax<.05)continue;const rr=.82+o.r;if(pointSegmentDistanceSq(x,z,o)<rr*rr){const nx=x-(o.ax+o.bx)*.5,nz=z-(o.az+o.bz)*.5,n=Math.hypot(nx,nz)||1;return {distance:d,normal:{x:nx/n,z:nz/n},obstacle:o}}}}
@@ -199,64 +220,25 @@ function locustNearestCameraMaskPoint(actor,targetYaw,maxDistance=6.5){
 }
 function locustFindNearestRemainingMaskPoint(actor,targetYaw=actor.rotation?.y||0){return locustNearestCameraMaskPoint(actor,targetYaw,6.5)}
 function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
- const ud=actor.userData||(actor.userData={}),hit=locustTargetBlocker(actor,targetYaw,targetDistance);
- const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null,lockPending:false,hasBeenOffMask:false});
- const sample=locustNearestCameraMaskPoint(actor,targetYaw,1.35),rawOnMask=!!sample&&sample.distance<.58;
- if(state.maskOn===undefined)state.maskOn=rawOnMask;
- if(rawOnMask){state.maskHitFrames=(state.maskHitFrames||0)+1;state.maskMissFrames=0;if(state.maskHitFrames>=2)state.maskOn=true}
- else{state.maskMissFrames=(state.maskMissFrames||0)+1;state.maskHitFrames=0;if(state.maskMissFrames>=4)state.maskOn=false}
- const underfootHit=state.maskOn?{point:sample&&sample.distance<1.35?new THREE.Vector3(sample.x,sample.y,sample.z):actor.position.clone(),walkable:true}:null;
- if(rawOnMask&&underfootHit){
-  // Record only close, confirmed camera samples; never let a drifting screen sample move the anchor.
-  ud.lastValidMaskPosition={x:sample.x,z:sample.z};
+ const ud=actor.userData||(actor.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
+ const underfoot=!!locustFloorMaskRayHit(actor.position.x,actor.position.z,actor);
+ if(underfoot){
+  ud.lastValidMaskPosition={x:actor.position.x,z:actor.position.z};
+  state.maskOn=true;state.maskMissFrames=0;state.maskHitFrames=(state.maskHitFrames||0)+1;
+  if(state.hasBeenOffMask){state.hasBeenOffMask=false;state.lockedYaw=null;state.index=0;ud.navigationRecoveryTarget=null;}
+  const step=Math.min(speed*Math.max(0,dt),Math.max(0,targetDistance-1.1));
+  const directClear=step<=0||locustFloorMaskRayHit(actor.position.x+Math.sin(targetYaw)*step,actor.position.z+Math.cos(targetYaw)*step,actor);
+  if(directClear){state.lockedYaw=null;state.index=0;ud.navigationMode='FLOOR_MASK_RAY_DIRECT';return targetYaw;}
+  state.hasBeenOffMask=true;
+  const tangent=locustFloorMaskTangentYaw(actor,targetYaw);
+  if(tangent!==null){state.lockedYaw=tangent;ud.navigationMode='FLOOR_MASK_EDGE_TANGENT_LOCKED';return tangent;}
+  ud.navigationMode='FLOOR_MASK_NO_TANGENT_RAY';return null;
  }
- if(!state.maskOn){
-  let returnPoint=ud.lastValidMaskPosition;
-  if(!returnPoint){const seed=locustFindNearestRemainingMaskPoint(actor,targetYaw);if(seed)returnPoint=ud.lastValidMaskPosition={x:seed.x,z:seed.z}}
-  if(!returnPoint){ud.navigationMode='off-mask-no-recorded-mask-position';return null}
-  const toX=returnPoint.x-actor.position.x,toZ=returnPoint.z-actor.position.z;
-  const recoveryYaw=Math.atan2(toX,toZ);
-  state.lockedYaw=recoveryYaw;state.lockPending=false;state.hasBeenOffMask=true;
-  ud.navigationMode='off-mask-return-to-recorded-mask-position';
-  ud.navigationRecoveryTarget={x:returnPoint.x,z:returnPoint.z};
-  return recoveryYaw;
- }
- if(state.hasBeenOffMask){
-  state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;
-  state.side=0;state.index=0;ud.navigationRecoveryTarget=null;
- }
- const stepDistance=Math.min(speed*Math.max(dt,0),Math.max(0,targetDistance-1.1));
- const directMaskClear=locustMaskPathClear(actor,Math.sin(targetYaw)*stepDistance,Math.cos(targetYaw)*stepDistance);
- if(state.lockedYaw!==null){
-  if(directMaskClear){state.directClearFrames=(state.directClearFrames||0)+1}
-  else state.directClearFrames=0;
-  if(state.directClearFrames>=3){
-   state.lockedYaw=null;state.lockPending=false;state.directClearFrames=0;state.side=0;state.index=0;
-  }else{
-   state.lockPending=false;state.hasBeenOffMask=false;return state.lockedYaw;
-  }
- }
- ud.navigationMaskPathClear=directMaskClear;ud.navigationMaskPoint=underfootHit.point.clone();ud.floorMaskRingDetectedCutout=false;
- if(directMaskClear){state.side=0;state.index=0;return targetYaw}
- const offsets=[35,65,90,125,155,180];
- if(!state.side){
-  if(hit?.face){const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);const cross=Math.sin(targetYaw)*n.z-Math.cos(targetYaw)*n.x;state.side=cross>=0?1:-1}
-  else state.side=1;
-  state.index=0;
- }
- // Stay committed to one tangent side. A failed scan holds position rather than
- // flipping left/right every frame; the side changes only after a persistent failure.
- for(let i=state.index;i<offsets.length;i++){
-  const candidateYaw=targetYaw+state.side*offsets[i]*Math.PI/180;
-  const floor=locustMaskPathClear(actor,Math.sin(candidateYaw)*2.6,Math.cos(candidateYaw)*2.6);
-  if(!floor)continue;
-  state.index=i;state.lockedYaw=candidateYaw;state.lockPending=false;state.directClearFrames=0;state.hasBeenOffMask=false;
-  return candidateYaw;
- }
- state.sideSearchFailures=(state.sideSearchFailures||0)+1;
- if(state.sideSearchFailures>=8){state.side=-state.side;state.index=0;state.sideSearchFailures=0;ud.navigationMode='tangent-side-failed-switch'}
- else ud.navigationMode='tangent-side-held-search';
- return null;
+ state.maskOn=false;state.maskHitFrames=0;state.maskMissFrames=(state.maskMissFrames||0)+1;state.hasBeenOffMask=true;
+ if(state.lockedYaw===null){const tangent=locustFloorMaskTangentYaw(actor,targetYaw);if(tangent!==null)state.lockedYaw=tangent;}
+ if(state.lockedYaw!==null){ud.navigationMode='OFF_MASK_FLOOR_RAY_TANGENT_RECOVERY';ud.navigationRecoveryTarget={x:actor.position.x+Math.sin(state.lockedYaw)*1.35,z:actor.position.z+Math.cos(state.lockedYaw)*1.35};return state.lockedYaw;}
+ ud.navigationMode='OFF_MASK_NO_FLOOR_RAY_FOUND';return null;
+}
 }
 
 function updateMonster(dt,t){
@@ -283,7 +265,7 @@ function updateMonster(dt,t){
      const tangentRecovery=tangentActive&&monster.userData?.tangentLock?.hasBeenOffMask===true;
      // Only the explicit off-mask recovery may cross missing floor. A tangent
      // selected while already on the mask must remain on the joined mask.
-     if(!tangentRecovery&&!locustJoinedFloorMaskAt(nx,nz))continue;
+     if(!locustFloorMaskRayHit(nx,nz,monster))continue;
      moveYaw=base;moveStep=attempt;moved=true;break;
     }
    }
