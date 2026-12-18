@@ -155,23 +155,23 @@ function locustTargetRay(actor,targetYaw,targetDistance){
 function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),hit=locustTargetRay(actor,targetYaw,targetDistance);
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null,lockPending:false,hasBeenOffMask:false});
- // Once a tangent heading is chosen, keep that exact heading through the
- // entire off-mask interval. First confirm the actor actually leaves the
- // combined floor mask; only a later underfoot hit may release the lock.
+ // A tangent heading is valid ONLY while the actor is physically off the
+ // combined floor mask. The ahead probe can miss a cutout while the actor is
+ // still standing on walkable floor, so verify underfoot before locking.
  if(state.lockedYaw!==null){
-  if(state.lockPending){state.lockPending=false;return state.lockedYaw}
   const underfootHit=locustJoinedFloorMaskRay(actor,0,0,5);
-  if(!underfootHit)state.hasBeenOffMask=true;
-  else if(state.hasBeenOffMask){
-   // Reacquired the combined floor mask: drop tangent mode and immediately
-   // calculate a fresh heading from the Locust's current position to player.
+  if(underfootHit){
+   // Still on (or newly back on) the mask: immediately abandon tangent mode
+   // and steer toward the player's current position.
    state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;state.hasBeenOffMask=false;
    const retargetDx=player.x-actor.position.x,retargetDz=player.z-actor.position.z;
    const retargetYaw=Math.atan2(retargetDx,retargetDz);
-   ud.navigationMode='raycast-mask-reacquired-retarget-player';
+   ud.navigationMode='raycast-floor-mask-retarget-player';
    ud.navigationRayHit=true;
    return retargetYaw;
   }
+  state.hasBeenOffMask=true;
+  state.lockPending=false;
   return state.lockedYaw;
  }
  // Probe just beyond the next movement step. A long look-ahead can hit
