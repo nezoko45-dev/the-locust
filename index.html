@@ -239,7 +239,6 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
  if(state.lockedYaw!==null){ud.navigationMode='OFF_MASK_FLOOR_RAY_TANGENT_RECOVERY';ud.navigationRecoveryTarget={x:actor.position.x+Math.sin(state.lockedYaw)*1.35,z:actor.position.z+Math.cos(state.lockedYaw)*1.35};return state.lockedYaw;}
  ud.navigationMode='OFF_MASK_NO_FLOOR_RAY_FOUND';return null;
 }
-}
 
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
