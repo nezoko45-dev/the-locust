@@ -64,6 +64,9 @@ function locustMergeChunkFloorGeometry(meshes){
 function locustRebuildJoinedFloorMask(){
  const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
  const geo=locustMergeChunkFloorGeometry(sourceMasks);
+ // Keep chunk masks only as geometry inputs; the joined plane is the sole
+ // rendered/raycastable surface, eliminating stacked duplicate floor faces.
+ for(const source of sourceMasks){source.visible=false;source.userData.joinedIntoSingleMask=true}
  if(!geo){
   if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere()}
   return;
