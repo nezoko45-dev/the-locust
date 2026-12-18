@@ -189,15 +189,23 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  }else{if(ud.cameraGizmo)ud.cameraGizmo.visible=false;if(ud.cameraScanLine)ud.cameraScanLine.visible=false}
  return chosenYaw;
 }
-function locustFloorMaskRay(actor,dx,dz,reach){
- // Cast vertically onto the actual walkable mask at a world-space probe point.
- // dx/dz are the probe offset, not a direction vector.
- const p=actor.position,origin=new THREE.Vector3(p.x+dx,p.y+2.2,p.z+dz);
+function locustFloorMaskRay(actor,dx=0,dz=0,reach=24){
+ // Always cast from well above the Locust to below the floor. Refresh each
+ // chunk's world matrix first: updateMonster runs before renderer.render(),
+ // so newly-created/moved chunk masks can otherwise still have stale matrices.
+ const p=actor.position,origin=new THREE.Vector3(p.x+dx,Math.max(p.y+12,12),p.z+dz);
  locustNavigationRaycaster.set(origin,new THREE.Vector3(0,-1,0));
- locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=5;
- const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
+ locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=Math.max(24,reach);
+ const sourceMasks=[];
+ for(const g of chunks.values()){
+  const mask=g.userData.floorMask;if(!mask)continue;
+  g.updateWorldMatrix(true,true);mask.updateWorldMatrix(true,false);
+  // Invisible masks remain raycastable; force the mesh itself to stay active.
+  mask.visible=true;mask.updateMatrixWorld(true);sourceMasks.push(mask);
+ }
  if(!sourceMasks.length)return null;
- return locustNavigationRaycaster.intersectObjects(sourceMasks,false)[0]||null;
+ const hits=locustNavigationRaycaster.intersectObjects(sourceMasks,false);
+ return hits.length?hits[0]:null;
 }
 function locustFloorMaskAhead(actor,yaw,distance=1.5){
  return locustFloorMaskRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
