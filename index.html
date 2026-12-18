@@ -246,14 +246,14 @@ function updateMonster(dt,t){
  if(!monster||!spawned)return;
  if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return}
  const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz),targetYaw=Math.atan2(dx,dz);
- if(dist<1.45){monsterState='attack';killPlayer();}
+ const recoveringOffMask=monster.userData?.tangentLock?.hasBeenOffMask===true||monster.userData?.navigationMode==='off-mask-return-to-recorded-mask-position';
+ if(dist<1.45&&!recoveringOffMask){monsterState='attack';killPlayer();}
  else{
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
   // Navigation is exclusively raycast-driven: target ray + floor-mask ray.
   // Missing floor mask commits the Locust to tangent steering until it reconnects.
   const preferred=locustRaycastSteeringYaw(monster,targetYaw,.82,2.8,dt,speed,dist);
-  const recoveringOffMask=monster.userData?.navigationMode==='off-mask-return-to-recorded-mask-position';
   const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
   if(step>0){
    // A heading is accepted only after floor-mask ray validation at its movement point.
@@ -276,7 +276,10 @@ function updateMonster(dt,t){
     const nx=oldX+Math.sin(moveYaw)*moveStep,nz=oldZ+Math.cos(moveYaw)*moveStep;
     monster.position.set(nx,0,nz);monster.rotation.y=moveYaw;monsterSteerYaw=moveYaw;
     updateLocustSteeringDebug(monster,base,moveYaw,nearbyObstacles(oldX,oldZ,18));
-    monsterStuckTime=0;monster.userData.navigationMode=monster.userData?.tangentLock?.lockedYaw!==null?'raycast-tangent-locked':'raycast-floor-mask-validated';
+    monsterStuckTime=0;
+    // Do not overwrite the recovery state: it must persist until the underfoot
+    // ray actually reacquires the joined floor mask on a later update.
+    monster.userData.navigationMode=recoveringOffMask?'off-mask-return-to-recorded-mask-position':(monster.userData?.tangentLock?.lockedYaw!==null?'raycast-tangent-locked':'raycast-floor-mask-validated');
    }else{
     monsterStuckTime+=dt;monster.userData.navigationMode='raycast-candidate-rejected';
    }
