@@ -199,20 +199,20 @@ function locustTargetRay(actor,targetYaw,targetDistance){
 function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),hit=locustTargetRay(actor,targetYaw,targetDistance);
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null});
+ // The floor-mask probe, not the obstacle/target ray, controls tangent mode.
+ // A probe directly under the actor can still hit the edge of a gap, so test
+ // a point ahead in the intended travel direction.
  if(state.lockedYaw!==null){
   if(state.lockPending){state.lockPending=false;return state.lockedYaw}
-  // Stay committed to the tangent movement heading until the floor mask
-  // is physically present ahead along that same heading.
-  if(locustFloorMaskAhead(actor,state.lockedYaw,0)){
-   state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;return targetYaw;
+  if(locustFloorMaskAhead(actor,state.lockedYaw,1.25)){
+   state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;
+   return targetYaw;
   }
   return state.lockedYaw;
  }
- if(!hit){
-  // Probe the floor several steps ahead with a vertical ray. The shallow
-  // forward ray can skim over a missing section and only hit floor beyond it.
-  const floorAhead=locustFloorMaskAhead(actor,targetYaw,2.6);
-  if(floorAhead){state.side=0;state.index=0;return targetYaw}
+ if(locustFloorMaskAhead(actor,targetYaw,1.25)){
+  state.side=0;state.index=0;
+  return targetYaw;
  }
  const offsets=[35,65,90,125,155,180];
  if(!state.side){
