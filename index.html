@@ -198,11 +198,6 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  }
  return best;
 }
-function perspectiveScreenSteeringHeading(actor,targetYaw,radius,bodyHeight,dt,speed){
- // Direct camera-visible obstacle-ring steering: no route, trail, waypoint,
- // draw delay, or trail-following state is used.
- return locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt);
-}
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
  if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return}
