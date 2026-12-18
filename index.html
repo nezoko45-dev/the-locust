@@ -54,19 +54,19 @@ function makeTree(parent,x,z,seed){const h=7+seeded(seed)*11,r=.32+seeded(seed+1
 const count=2+Math.floor(seeded(seed+2)*3);for(let j=0;j<count;j++){const y=h*(.48+seeded(seed+10+j)*.48),ang=seeded(seed+30+j)*Math.PI*2,len=2.5+seeded(seed+50+j)*5;const start=new THREE.Vector3(x,y,z),end=new THREE.Vector3(x+Math.cos(ang)*len,y+1.1+seeded(seed+70+j)*2,z+Math.sin(ang)*len);beam(start,end,.12+seeded(seed+80+j)*.1,branchMat,parent);if(j%2===0){const twigEnd=end.clone().add(new THREE.Vector3(Math.cos(ang+1)*len*.45,1,Math.sin(ang+1)*len*.45));beam(end,twigEnd,.07,branchMat,parent)}}
 if(seeded(seed+4)>.18){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.4+seeded(seed+5)*2,1),leafMat);crown.position.set(x,h*.91,z);crown.scale.set(1.2,.7,1.2);crown.castShadow=true;parent.add(crown)}}
 let locustJoinedFloorMask=null;
+function locustMergeChunkFloorGeometry(meshes){
+ const positions=[];const v=new THREE.Vector3();
+ for(const mesh of meshes){if(!mesh?.geometry?.attributes?.position)continue;mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,idx=g.index;
+  const count=idx?idx.count:a.count;for(let i=0;i+2<count;i+=3){for(let k=0;k<3;k++){const vi=idx?idx.getX(i+k):i+k;v.fromBufferAttribute(a,vi).applyMatrix4(mesh.matrixWorld);positions.push(v.x,v.y,v.z)}}
+ }
+ if(!positions.length)return null;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
+}
 function locustRebuildJoinedFloorMask(){
- const records=[...chunks.entries()];if(!records.length)return;
- const coords=records.map(([key])=>key.split(',').map(Number)),xs=coords.map(q=>q[0]),zs=coords.map(q=>q[1]),minCX=Math.min(...xs),maxCX=Math.max(...xs),minCZ=Math.min(...zs),maxCZ=Math.max(...zs),minX=minCX*CHUNK,maxX=(maxCX+1)*CHUNK,minZ=minCZ*CHUNK,maxZ=(maxCZ+1)*CHUNK;
- const shape=new THREE.Shape();shape.moveTo(minX,-minZ);shape.lineTo(maxX,-minZ);shape.lineTo(maxX,-maxZ);shape.lineTo(minX,-maxZ);shape.closePath();
- const loaded=new Set(records.map(([k])=>k)),acceptedHoleBounds=[];
- const addRect=(l,t,r,b)=>{l=Math.max(l,minX);r=Math.min(r,maxX);t=Math.max(t,minZ);b=Math.min(b,maxZ);if(r-l>=.02&&b-t>=.02)acceptedHoleBounds.push({l,t,r,b})};
- for(let x=minCX;x<=maxCX;x++)for(let z=minCZ;z<=maxCZ;z++)if(!loaded.has(x+','+z))addRect(x*CHUNK,z*CHUNK,(x+1)*CHUNK,(z+1)*CHUNK);
- for(const [,g] of records)for(const o of g.userData.colliders||[])addRect(Math.min(o.ax,o.bx)-o.r-.06,Math.min(o.az,o.bz)-o.r-.06,Math.max(o.ax,o.bx)+o.r+.06,Math.max(o.az,o.bz)+o.r+.06);
- const merged=[];for(const source of acceptedHoleBounds){let q={...source},changed=true;while(changed){changed=false;for(let i=merged.length-1;i>=0;i--){const a=merged[i];if(q.l<=a.r+.015&&q.r>=a.l-.015&&q.t<=a.b+.015&&q.b>=a.t-.015){q={l:Math.min(q.l,a.l),t:Math.min(q.t,a.t),r:Math.max(q.r,a.r),b:Math.max(q.b,a.b)};merged.splice(i,1);changed=true}}}merged.push(q)}
- for(const q of merged){const h=new THREE.Path();h.moveTo(q.l,-q.t);h.lineTo(q.l,-q.b);h.lineTo(q.r,-q.b);h.lineTo(q.r,-q.t);h.closePath();shape.holes.push(h)}
- const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);geo.translate(0,-.04,0);
+ const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);if(!sourceMasks.length)return;
+ const geo=locustMergeChunkFloorGeometry(sourceMasks);if(!geo)return;
  if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.32:0,depthWrite:false}));locustJoinedFloorMask.name='Locust_SingleGroundPlane_WithCutouts';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});locustJoinedFloorMask.frustumCulled=false;world.add(locustJoinedFloorMask)}else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo}
 }
+
 function buildChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);g.userData.colliders=[];world.add(g);const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
 for(let i=0;i<10;i++){const seed=(cx*73856093+cz*19349663+i*83492791)>>>0;let x=seeded(seed)*CHUNK,z=seeded(seed+9)*CHUNK;if(Math.hypot(cx*CHUNK+x,cz*CHUNK+z)<8)continue;makeTree(g,x,z,seed)}
 // scattered fallen limbs
