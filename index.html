@@ -189,8 +189,9 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  const ud=actor.userData||(actor.userData={}),hit=locustTargetRay(actor,targetYaw,targetDistance);
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null});
  if(state.lockedYaw!==null){
+  if(state.lockPending){state.lockPending=false;return state.lockedYaw}
   const lockedFloor=locustFloorMaskRay(actor,Math.sin(state.lockedYaw),Math.cos(state.lockedYaw),Math.min(7,Math.max(2,targetDistance)));
-  if(lockedFloor){state.lockedYaw=null;state.side=0;state.index=0;return targetYaw}
+  if(lockedFloor){state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;return targetYaw}
   return state.lockedYaw;
  }
  if(!hit){
@@ -211,7 +212,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
    const yaw=targetYaw+side*offsets[i]*Math.PI/180;
    const floor=locustFloorMaskRay(actor,Math.sin(yaw),Math.cos(yaw),Math.min(7,Math.max(2,targetDistance)));
    if(!floor)continue;
-   state.side=side;state.index=i;state.lockedYaw=yaw;return yaw;
+   state.side=side;state.index=i;state.lockedYaw=yaw;state.lockPending=true;return yaw;
   }
   return null;
  };
