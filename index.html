@@ -171,12 +171,44 @@ function updateLocustSteeringDebug(actor,emptyYaw,actualYaw,obstacles){
  for(const line of [green,white,red])line.visible=locustSteeringGizmosEnabled;
 }
 let locustFloorMasksVisible=false;
-function locustFloorMaskRayHit(x,z,actor){
- if(!locustJoinedFloorMask?.geometry?.attributes?.position)return null;
- const ray=actor.userData.floorMaskRaycaster||(actor.userData.floorMaskRaycaster=new THREE.Raycaster());
- ray.set(new THREE.Vector3(x,actor.position.y+4,z),new THREE.Vector3(0,-1,0));ray.near=0;ray.far=12;
- return ray.intersectObject(locustJoinedFloorMask,false)[0]||null;
+let locustGeneratedMaskIndex=null;
+function locustBuildMaskIndex(){
+ const mesh=locustJoinedFloorMask;if(!mesh?.geometry?.attributes?.position)return null;
+ mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;
+ const stamp=[g.id,a.count,a.version,ix?.count||0,ix?.version||0].join(':');
+ if(locustGeneratedMaskIndex?.mesh===mesh&&locustGeneratedMaskIndex.stamp===stamp)return locustGeneratedMaskIndex;
+ const cell=.16,grid=new Map(),points=[],v0=new THREE(),v1=new THREE(),v2=new THREE();
+ const add=(x,y,z)=>{const q={x,y,z};points.push(q);const k=Math.floor(x/cell)+','+Math.floor(z/cell);let bucket=grid.get(k);if(!bucket)grid.set(k,bucket=[]);bucket.push(q)};
+ const count=ix?ix.count:a.count;
+ for(let i=0;i+2<count;i+=3){
+  v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);
+  v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);
+  v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
+  const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.max(1,Math.ceil(edge/cell));
+  for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const b=u/n,c=v/n,d=1-b-c;add(v0.x*d+v1.x*b+v2.x*c,v0.y*d+v1.y*b+v2.y*c,v0.z*d+v1.z*b+v2.z*c)}
+ }
+ return locustGeneratedMaskIndex={mesh,stamp,cell,grid,points};
 }
+function locustMaskPointAt(x,z,level=0,maxDistance=.24){
+ const index=locustBuildMaskIndex();if(!index)return null;
+ const cx=Math.floor(x/index.cell),cz=Math.floor(z/index.cell),range=Math.ceil(maxDistance/index.cell)+1;let best=null,bestScore=Infinity;
+ for(let ix=cx-range;ix<=cx+range;ix++)for(let iz=cz-range;iz<=cz+range;iz++){
+  const bucket=index.grid.get(ix+','+iz);if(!bucket)continue;
+  for(const q of bucket){const dx=q.x-x,dz=q.z-z,d=Math.hypot(dx,dz),dy=Math.abs(q.y-level);if(d<=maxDistance&&dy<3.5){const score=d+dy*.025;if(score<bestScore){bestScore=score;best={point:q,distance:d}}}}
+ }
+ return best;
+}
+function locustMaskTargetRayClear(x1,z1,x2,z2,level=0){
+ const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(1,Math.ceil(d/.16));
+ for(let i=1;i<=steps;i++){const t=i/steps;if(!locustMaskPointAt(x1+(x2-x1)*t,z1+(z2-z1)*t,level,.23))return false}
+ return true;
+}
+function locustNearestMaskPosition(x,z,level=0,maxDistance=8){
+ const index=locustBuildMaskIndex();if(!index)return null;let best=null,bestD=Infinity;
+ for(const q of index.points){const d=Math.hypot(q.x-x,q.z-z);if(d<bestD&&d<=maxDistance&&Math.abs(q.y-level)<3.5){bestD=d;best={x:q.x,y:q.y,z:q.z,distance:d}}}
+ return best;
+}
+function locustFloorMaskRayHit(x,z,actor){return locustMaskPointAt(x,z,actor?.position?.y||0)?.point||null;}
 function locustFloorMaskTangentYaw(actor,targetYaw){
  const offsets=[28,48,70,95,125,155,180];
  const state=actor.userData.tangentLock||(actor.userData.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
@@ -192,7 +224,7 @@ function locustFloorMaskTangentYaw(actor,targetYaw){
  }
  return null;
 }
-function locustMaskPathClear(actor,dx,dz,spacing=.12){const p=actor.position,distance=Math.hypot(dx,dz),steps=Math.max(1,Math.ceil(distance/spacing));for(let i=1;i<=steps;i++){const t=i/steps;if(!locustFloorMaskRayHit(p.x+dx*t,p.z+dz*t,actor))return false}return true}
+function locustMaskPathClear(actor,dx,dz,spacing=.12){const p=actor.position;return locustMaskTargetRayClear(p.x,p.z,p.x+dx,p.z+dz,p.y||0);}
 function locustTargetBlocker(actor,targetYaw,targetDistance){
  const p=actor.position,dx=Math.sin(targetYaw),dz=Math.cos(targetYaw),near=nearbyObstacles(p.x,p.z,Math.max(2,targetDistance)),step=.12;
  for(let d=.12;d<targetDistance-.9;d+=step){const x=p.x+dx*d,z=p.z+dz*d;for(const o of near){if(o.yMin>2.8||o.yMax<.05)continue;const rr=.82+o.r;if(pointSegmentDistanceSq(x,z,o)<rr*rr){const nx=x-(o.ax+o.bx)*.5,nz=z-(o.az+o.bz)*.5,n=Math.hypot(nx,nz)||1;return {distance:d,normal:{x:nx/n,z:nz/n},obstacle:o}}}}
@@ -243,7 +275,7 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
   state.maskOn=true;state.maskMissFrames=0;state.maskHitFrames=(state.maskHitFrames||0)+1;
   if(state.hasBeenOffMask){state.hasBeenOffMask=false;state.lockedYaw=null;state.index=0;ud.navigationRecoveryTarget=null;}
   const step=Math.min(speed*Math.max(0,dt),Math.max(0,targetDistance-1.1));
-  const directClear=step<=0||locustFloorMaskRayHit(actor.position.x+Math.sin(targetYaw)*step,actor.position.z+Math.cos(targetYaw)*step,actor);
+  const directClear=step<=0||locustMaskTargetRayClear(actor.position.x,actor.position.z,actor.position.x+Math.sin(targetYaw)*targetDistance,actor.position.z+Math.cos(targetYaw)*targetDistance,actor.position.y||0);
   if(directClear){state.lockedYaw=null;state.index=0;ud.navigationMode='FLOOR_MASK_RAY_DIRECT';return targetYaw;}
   state.hasBeenOffMask=true;
   const tangent=locustFloorMaskTangentYaw(actor,targetYaw);
