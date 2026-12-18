@@ -58,9 +58,10 @@ function locustRebuildJoinedFloorMask(){
  const records=[...chunks.entries()];if(!records.length)return;
  const coords=records.map(([key])=>key.split(',').map(Number)),xs=coords.map(q=>q[0]),zs=coords.map(q=>q[1]),minCX=Math.min(...xs),maxCX=Math.max(...xs),minCZ=Math.min(...zs),maxCZ=Math.max(...zs),minX=minCX*CHUNK,maxX=(maxCX+1)*CHUNK,minZ=minCZ*CHUNK,maxZ=(maxCZ+1)*CHUNK;
  const shape=new THREE.Shape();shape.moveTo(minX,-minZ);shape.lineTo(maxX,-minZ);shape.lineTo(maxX,-maxZ);shape.lineTo(minX,-maxZ);shape.closePath();
- const loaded=new Set(records.map(([k])=>k));
- for(let x=minCX;x<=maxCX;x++)for(let z=minCZ;z<=maxCZ;z++)if(!loaded.has(x+','+z)){const h=new THREE.Path(),l=x*CHUNK,t=z*CHUNK,r=l+CHUNK,b=t+CHUNK;h.moveTo(l,-t);h.lineTo(l,-b);h.lineTo(r,-b);h.lineTo(r,-t);h.closePath();shape.holes.push(h)}
- for(const [,g] of records)for(const o of g.userData.colliders||[]){const x=(o.ax+o.bx)*.5,z=(o.az+o.bz)*.5,r=o.r+.34;const h=new THREE.Path();h.absarc(x,-z,r,0,Math.PI*2,true);shape.holes.push(h)}
+ const loaded=new Set(records.map(([k])=>k)),acceptedHoleBounds=[];
+ const addHole=(h,l,t,r,b)=>{if(acceptedHoleBounds.some(q=>l<q.r-.015&&r>q.l+.015&&t<q.b-.015&&b>q.t+.015))return;acceptedHoleBounds.push({l,t,r,b});shape.holes.push(h)};
+ for(let x=minCX;x<=maxCX;x++)for(let z=minCZ;z<=maxCZ;z++)if(!loaded.has(x+','+z)){const h=new THREE.Path(),l=x*CHUNK,t=z*CHUNK,r=l+CHUNK,b=t+CHUNK;h.moveTo(l,-t);h.lineTo(l,-b);h.lineTo(r,-b);h.lineTo(r,-t);h.closePath();addHole(h,l,t,r,b)}
+ for(const [,g] of records)for(const o of g.userData.colliders||[]){const x=(o.ax+o.bx)*.5,z=(o.az+o.bz)*.5,r=o.r+.34;const h=new THREE.Path();h.absarc(x,-z,r,0,Math.PI*2,true);addHole(h,x-r,z-r,x+r,z+r)}
  const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);geo.translate(0,-.04,0);
  if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.32:0,depthWrite:false}));locustJoinedFloorMask.name='Locust_SingleGroundPlane_WithCutouts';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});locustJoinedFloorMask.frustumCulled=false;world.add(locustJoinedFloorMask)}else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo}
 }
