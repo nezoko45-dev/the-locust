@@ -126,7 +126,7 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
   if(front&&right>=-1&&left<=1&&top>=-1&&bottom<=1)projected.push({left:Math.max(-1,left),right:Math.min(1,right),bottom:Math.max(-1,bottom),top:Math.min(1,top)});
  }
  // Continuous floor scanning uses the downward camera; no persistent samples or waypoint queues.
- let chosenYaw=targetYaw,best=-Infinity;
+ let chosenYaw=null,best=-Infinity;
  // Scan every screen direction every frame. Nearby objects only mark blocked screen area; they never gate steering.
  // Sample the entire 2D screen surface and intersect every downward-facing
  // screen position with the floor. Projected obstacles only invalidate the
@@ -175,24 +175,16 @@ function updateMonster(dt,t){
   const preferred=perspectiveScreenSteeringHeading(monster,targetYaw,.82,2.8,dt,speed);
   const step=Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
   if(step>0){
-   // Camera-selected headings are proposals, not guaranteed traversable paths.
-   // If the camera turns toward a blocked screen gap, immediately test nearby
-   // headings around that view and keep moving instead of freezing in place.
-   const base=Number.isFinite(preferred)?preferred:targetYaw;
-   const offsets=[0,.22,-.22,.48,-.48,.78,-.78,1.12,-1.12,1.57,-1.57,2.05,-2.05,2.62,-2.62,Math.PI];
-   let moved=false,moveYaw=base,moveStep=0,bestScore=-Infinity;
-   for(const scale of [1,.7,.4,.2,.1]){
-    if(moved)break;
-    const attempt=step*scale;
-    for(const off of offsets){
-     const yaw=base+off,nx=oldX+Math.sin(yaw)*attempt,nz=oldZ+Math.cos(yaw)*attempt;
+   // A heading is valid only when it came from a projected floor position.
+   // Do not fall back to direct target chase or invent alternate directions.
+   const base=preferred;
+   let moved=false,moveYaw=base,moveStep=0;
+   if(Number.isFinite(base)){
+    for(const scale of [1,.7,.4,.2,.1]){
+     const attempt=step*scale,nx=oldX+Math.sin(base)*attempt,nz=oldZ+Math.cos(base)*attempt;
      if(!monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ))continue;
-     const targetProgress=Math.sin(yaw)*Math.sin(targetYaw)+Math.cos(yaw)*Math.cos(targetYaw);
-     const cameraAlignment=Math.cos(off);
-     const score=cameraAlignment*2.4+targetProgress*1.15+scale*.35;
-     if(score>bestScore){bestScore=score;moveYaw=yaw;moveStep=attempt;moved=true;}
+     moveYaw=base;moveStep=attempt;moved=true;break;
     }
-    if(moved)break;
    }
    if(moved){
     const nx=oldX+Math.sin(moveYaw)*moveStep,nz=oldZ+Math.cos(moveYaw)*moveStep;
