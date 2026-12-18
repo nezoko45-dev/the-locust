@@ -175,28 +175,33 @@ function locustTargetRay(actor,targetYaw,targetDistance){
  return hits[0]||null;
 }
 function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
- const hit=locustTargetRay(actor,targetYaw,targetDistance),base=[targetYaw];
+ const ud=actor.userData||(actor.userData={}),hit=locustTargetRay(actor,targetYaw,targetDistance);
+ const state=ud.tangentLock||(ud.tangentLock={side:0,index:0});
  if(!hit){
   const floor=locustFloorMaskRay(actor,Math.sin(targetYaw),Math.cos(targetYaw),Math.min(8,targetDistance));
-  if(floor)return targetYaw;
+  if(floor){state.side=0;state.index=0;return targetYaw}
  }
- const tangent=[];
- if(hit?.face){
-  const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-  const tx=-n.z,tz=n.x;
-  tangent.push(Math.atan2(tx,tz),Math.atan2(-tx,-tz));
+ const offsets=[35,65,90,125,155,180];
+ if(!state.side){
+  if(hit?.face){
+   const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+   const cross=Math.sin(targetYaw)*n.z-Math.cos(targetYaw)*n.x;
+   state.side=cross>=0?1:-1;
+  }else state.side=1;
+  state.index=0;
  }
- for(const deg of [35,-35,65,-65,90,-90,125,-125,155,-155,180])base.push(targetYaw+deg*Math.PI/180);
- let best=null,bestScore=-Infinity;
- for(const yaw of [...tangent,...base]){
-  const dx=Math.sin(yaw),dz=Math.cos(yaw);
-  const floor=locustFloorMaskRay(actor,dx,dz,Math.min(7,Math.max(2,targetDistance)));
-  if(!floor)continue;
-  const progress=dx*Math.sin(targetYaw)+dz*Math.cos(targetYaw);
-  const score=progress+((yaw===targetYaw?0.15:0));
-  if(score>bestScore){bestScore=score;best=yaw}
- }
- return best;
+ const testSide=side=>{
+  for(let i=state.index;i<offsets.length;i++){
+   const yaw=targetYaw+side*offsets[i]*Math.PI/180;
+   const floor=locustFloorMaskRay(actor,Math.sin(yaw),Math.cos(yaw),Math.min(7,Math.max(2,targetDistance)));
+   if(!floor)continue;
+   state.side=side;state.index=i;return yaw;
+  }
+  return null;
+ };
+ let chosen=testSide(state.side);
+ if(chosen===null){state.side=-state.side;state.index=0;chosen=testSide(state.side)}
+ return chosen;
 }
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
