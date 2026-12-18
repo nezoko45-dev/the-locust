@@ -230,26 +230,8 @@ function locustTargetBlocker(actor,targetYaw,targetDistance){
  for(let d=.12;d<targetDistance-.9;d+=step){const x=p.x+dx*d,z=p.z+dz*d;for(const o of near){if(o.yMin>2.8||o.yMax<.05)continue;const rr=.82+o.r;if(pointSegmentDistanceSq(x,z,o)<rr*rr){const nx=x-(o.ax+o.bx)*.5,nz=z-(o.az+o.bz)*.5,n=Math.hypot(nx,nz)||1;return {distance:d,normal:{x:nx/n,z:nz/n},obstacle:o}}}}
  return null;
 }
-function locustCameraMaskPoints(actor,targetYaw){
- const p=actor.position,ud=actor.userData||(actor.userData={}),now=performance.now(),cache=ud.cameraMaskCache;
- if(cache&&now-cache.at<180&&Math.abs(Math.atan2(Math.sin(cache.yaw-targetYaw),Math.cos(cache.yaw-targetYaw)))<.22)return cache.points;
- const cam=ud.maskPerspectiveCamera||(ud.maskPerspectiveCamera=new THREE.PerspectiveCamera(100,1.35,.08,58));
- cam.position.set(p.x,p.y+1.55,p.z);cam.lookAt(p.x+Math.sin(targetYaw)*12,.15,p.z+Math.cos(targetYaw)*12);cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
- const points=[],step=.05;
- for(const t of locustMaskTriangles){
-  const pa=t.a.clone(),pb=t.b.clone(),pc=t.c.clone(),A=pa.clone().project(cam),B=pb.clone().project(cam),C=pc.clone().project(cam),area=(B.y-C.y)*(A.x-C.x)+(C.x-B.x)*(A.y-C.y);if(Math.abs(area)<1e-8)continue;
-  if(A.z>1&&B.z>1&&C.z>1||A.z< -1&&B.z< -1&&C.z< -1)continue;
-  const x0=Math.max(-1,Math.min(A.x,B.x,C.x)),x1=Math.min(1,Math.max(A.x,B.x,C.x)),y0=Math.max(-1,Math.min(A.y,B.y,C.y)),y1=Math.min(1,Math.max(A.y,B.y,C.y));
-  for(let sy=Math.ceil(y0/step)*step;sy<=y1;sy+=step)for(let sx=Math.ceil(x0/step)*step;sx<=x1;sx+=step){
-   const u=((B.y-C.y)*(sx-C.x)+(C.x-B.x)*(sy-C.y))/area,v=((C.y-A.y)*(sx-C.x)+(A.x-C.x)*(sy-C.y))/area,w=1-u-v;if(u<-.002||v<-.002||w<-.002)continue;
-   const q=pa.clone().multiplyScalar(u).addScaledVector(pb,v).addScaledVector(pc,w);if(q.clone().project(cam).z< -1||q.clone().project(cam).z>1)continue;points.push({x:q.x,y:q.y,z:q.z});
-  }
- }
- ud.cameraMaskCache={at:now,yaw:targetYaw,points};return points;
-}
-function locustNearestCameraMaskPoint(actor,targetYaw,maxDistance=6.5){
- const p=actor.position;let best=null,bestD=Infinity;for(const q of locustCameraMaskPoints(actor,targetYaw)){const d=Math.hypot(q.x-p.x,q.z-p.z);if(d<bestD&&d<=maxDistance){bestD=d;best={x:q.x,z:q.z,y:q.y,distance:d}}}return best;
-}
+function locustCameraMaskPoints(actor,targetYaw){return locustAllMaskPositions();}
+function locustNearestCameraMaskPoint(actor,targetYaw,maxDistance=6.5){const p=actor.position;let best=null,bd=Infinity;for(const q of locustAllMaskPositions()){const d=Math.hypot(q.x-p.x,q.z-p.z);if(d<bd&&d<=maxDistance){bd=d;best={x:q.x,y:q.y,z:q.z,distance:d}}}return best;}
 function locustFindNearestRemainingMaskPoint(actor,targetYaw=actor.rotation?.y||0){return locustNearestCameraMaskPoint(actor,targetYaw,6.5)}
 function locustResolveMaskTarget(actor,targetX,targetZ){
  if(locustFloorMaskRayHit(targetX,targetZ,actor))return {x:targetX,z:targetZ,onMask:true};
