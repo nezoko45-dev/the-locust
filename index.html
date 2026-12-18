@@ -219,6 +219,22 @@ function locustNearestCameraMaskPoint(actor,targetYaw,maxDistance=6.5){
  const p=actor.position;let best=null,bestD=Infinity;for(const q of locustCameraMaskPoints(actor,targetYaw)){const d=Math.hypot(q.x-p.x,q.z-p.z);if(d<bestD&&d<=maxDistance){bestD=d;best={x:q.x,z:q.z,y:q.y,distance:d}}}return best;
 }
 function locustFindNearestRemainingMaskPoint(actor,targetYaw=actor.rotation?.y||0){return locustNearestCameraMaskPoint(actor,targetYaw,6.5)}
+function locustResolveMaskTarget(actor,targetX,targetZ){
+ if(locustFloorMaskRayHit(targetX,targetZ,actor))return {x:targetX,z:targetZ,onMask:true};
+ const cache=actor.userData.maskTargetCache;
+ if(cache&&Math.hypot(cache.sourceX-targetX,cache.sourceZ-targetZ)<.45&&locustFloorMaskRayHit(cache.x,cache.z,actor))return cache;
+ let best=null;
+ for(let radius=.35;radius<=8;radius+=.35){
+  for(let i=0;i<24;i++){
+   const a=i*Math.PI*2/24,x=targetX+Math.cos(a)*radius,z=targetZ+Math.sin(a)*radius;
+   if(!locustFloorMaskRayHit(x,z,actor))continue;
+   if(!best||Math.hypot(x-targetX,z-targetZ)<best.distance)best={x,z,distance:Math.hypot(x-targetX,z-targetZ)};
+  }
+  if(best)break;
+ }
+ if(!best)return null;
+ const resolved={x:best.x,z:best.z,onMask:false,sourceX:targetX,sourceZ:targetZ};actor.userData.maskTargetCache=resolved;return resolved;
+}
 function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
  const underfoot=!!locustFloorMaskRayHit(actor.position.x,actor.position.z,actor);
@@ -243,14 +259,14 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
  if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return}
- const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz),targetYaw=Math.atan2(dx,dz);
+ const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz),rawTargetYaw=Math.atan2(dx,dz),maskTarget=locustResolveMaskTarget(monster,player.x,player.z),navX=maskTarget?maskTarget.x:player.x,navZ=maskTarget?maskTarget.z:player.z,navDx=navX-monster.position.x,navDz=navZ-monster.position.z,navDist=Math.hypot(navDx,navDz),targetYaw=Math.atan2(navDx,navDz);
  const recoveringOffMask=monster.userData?.tangentLock?.hasBeenOffMask===true||monster.userData?.navigationMode==='off-mask-return-to-recorded-mask-position';
  if(dist<1.45&&!recoveringOffMask){monsterState='attack';killPlayer();}
  else{
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
   // Navigation uses direct joined-mask geometry checks and collider-based obstacle clearance.
-  const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,dist);
+  const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist);
   const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
   if(step>0){
    // A heading is accepted only after joined-mask geometry validation at its movement point.
