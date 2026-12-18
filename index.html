@@ -133,7 +133,7 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  let chosenYaw=null,best=-Infinity;
  // Scan every screen direction every frame. Nearby objects only mark blocked screen area; they never gate steering.
  // Sample the entire 2D screen surface and intersect every downward-facing
- // screen position with the floor. Projected obstacles only invalidate the
+ // floor mask with the floor. Raycast hits validate walkable ground.
  // screen pixels they actually cover.
  for(let sy=-.98;sy<=.9801;sy+=.05){
   for(let sx=-.98;sx<=.9801;sx+=.05){
