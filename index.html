@@ -203,7 +203,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   if(state.lockPending){state.lockPending=false;return state.lockedYaw}
   // Stay committed to the tangent movement heading until the floor mask
   // is physically present ahead along that same heading.
-  if(locustFloorMaskAhead(actor,state.lockedYaw,1.5)){
+  if(locustFloorMaskAhead(actor,state.lockedYaw,0)){
    state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;return targetYaw;
   }
   return state.lockedYaw;
