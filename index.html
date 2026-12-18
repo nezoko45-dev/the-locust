@@ -154,15 +154,16 @@ function locustTargetRay(actor,targetYaw,targetDistance){
 }
 function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),hit=locustTargetRay(actor,targetYaw,targetDistance);
- const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null});
- // The floor-mask probe, not the obstacle/target ray, controls tangent mode.
- // A probe directly under the actor can still hit the edge of a gap, so test
- // a point ahead in the intended travel direction.
+ const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null,lockPending:false,hasBeenOffMask:false});
+ // Once a tangent heading is chosen, keep that exact heading through the
+ // entire off-mask interval. First confirm the actor actually leaves the
+ // combined floor mask; only a later underfoot hit may release the lock.
  if(state.lockedYaw!==null){
   if(state.lockPending){state.lockPending=false;return state.lockedYaw}
-  // Unlock only after the actor itself has returned onto the walkable mask.
-  if(locustJoinedFloorMaskRay(actor,0,0,5)){
-   state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;
+  const underfootHit=locustJoinedFloorMaskRay(actor,0,0,5);
+  if(!underfootHit)state.hasBeenOffMask=true;
+  else if(state.hasBeenOffMask){
+   state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;state.hasBeenOffMask=false;
    return targetYaw;
   }
   return state.lockedYaw;
@@ -197,7 +198,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   const candidateYaw=targetYaw+state.side*offsets[i]*Math.PI/180;
   const floor=locustJoinedFloorMaskAhead(actor,candidateYaw,2.6);
   if(!floor)continue;
-  state.index=i;state.lockedYaw=candidateYaw;state.lockPending=true;
+  state.index=i;state.lockedYaw=candidateYaw;state.lockPending=true;state.hasBeenOffMask=false;
   return candidateYaw;
  }
  state.sideFailed=true;
