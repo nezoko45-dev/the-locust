@@ -215,7 +215,7 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
   if(directMaskClear){state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;state.hasBeenOffMask=false}
   else{state.lockPending=false;state.hasBeenOffMask=!underfootHit;return state.lockedYaw}
  }
- ud.navigationRayHit=directMaskClear;ud.navigationRayPoint=directMaskClear?underfootHit.point.clone():null;ud.floorMaskRingDetectedCutout=false;
+ ud.navigationMaskPathClear=directMaskClear;ud.navigationMaskPoint=directMaskClear?underfootHit.point.clone():null;ud.floorMaskRingDetectedCutout=false;
  if(directMaskClear){state.side=0;state.index=0;return targetYaw}
  const offsets=[35,65,90,125,155,180];
  if(state.sideFailed){state.side=-state.side;state.index=0;state.sideFailed=false}
@@ -248,13 +248,11 @@ function updateMonster(dt,t){
  else{
   monsterState='charge';playAnim('run');
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
-  // Navigation is exclusively raycast-driven: target ray + floor-mask ray.
-  // Missing floor mask commits the Locust to tangent steering until it reconnects.
+  // Navigation uses direct joined-mask geometry checks and collider-based obstacle clearance.
   const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,dist);
   const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
   if(step>0){
-   // A heading is accepted only after floor-mask ray validation at its movement point.
-   // A committed tangent heading may cross off-mask space until it reconnects.
+   // A heading is accepted only after joined-mask geometry validation at its movement point.
    const base=preferred;
    let moved=false,moveYaw=base,moveStep=0;
    if(Number.isFinite(base)){
@@ -275,7 +273,7 @@ function updateMonster(dt,t){
     updateLocustSteeringDebug(monster,base,moveYaw,nearbyObstacles(oldX,oldZ,18));
     monsterStuckTime=0;
     // Do not overwrite the recovery state: it must persist until the underfoot
-    // ray actually reacquires the joined floor mask on a later update.
+    // geometric mask test confirms the Locust is back on the joined floor.
     monster.userData.navigationMode=recoveringOffMask?'off-mask-return-to-recorded-mask-position':(monster.userData?.tangentLock?.lockedYaw!==null?'geometry-tangent-locked':'geometry-floor-mask-validated');
    }else{
     monsterStuckTime+=dt;monster.userData.navigationMode='geometry-candidate-rejected';
