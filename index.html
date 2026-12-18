@@ -146,6 +146,23 @@ function locustJoinedFloorMaskRay(actor,dx=0,dz=0,reach=24){
 function locustJoinedFloorMaskAhead(actor,yaw,distance=1.5){
  return locustJoinedFloorMaskRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
 }
+// Radial downward probes detect nearby floor-mask cutouts before the
+// Locust reaches them. Only the forward-facing arc triggers early steering.
+function locustFloorMaskRing(actor,yaw,radius=1.65,count=16){
+ const samples=[];
+ let frontGap=false,frontCoverage=0;
+ for(let i=0;i<count;i++){
+  const angle=i*Math.PI*2/count;
+  const dx=Math.sin(angle)*radius,dz=Math.cos(angle)*radius;
+  const hit=locustJoinedFloorMaskRay(actor,dx,dz,5);
+  const forward=Math.sin(yaw)*Math.sin(angle)+Math.cos(yaw)*Math.cos(angle);
+  const isFront=forward>.25;
+  if(isFront){frontCoverage++;if(!hit)frontGap=true}
+  samples.push({angle,dx,dz,hit:!!hit,front:isFront});
+ }
+ actor.userData.floorMaskRing=samples;
+ return {frontGap,frontCoverage,samples};
+}
 function locustTargetRay(actor,targetYaw,targetDistance){
  const p=actor.position,origin=new THREE.Vector3(p.x,.9,p.z),direction=new THREE.Vector3(Math.sin(targetYaw),0,Math.cos(targetYaw));
  locustTargetRaycaster.set(origin,direction);locustTargetRaycaster.near=.05;locustTargetRaycaster.far=Math.max(.05,targetDistance-.9);
@@ -178,8 +195,14 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  // walkable ground beyond a cutout and incorrectly authorize movement into it.
  const navProbeDistance=Math.max(.35,Math.min(.9,speed*Math.max(dt,0)+.08));
  const targetFloorHit=locustJoinedFloorMaskAhead(actor,targetYaw,navProbeDistance);
- ud.navigationRayHit=!!targetFloorHit;ud.navigationRayPoint=targetFloorHit?.point?.clone()||null;
- if(targetFloorHit){
+ const ring=locustFloorMaskRing(actor,targetYaw,1.65,16);
+ // A center ray can still hit floor while the surrounding forward ring
+ // already sees a cutout, so begin steering before reaching the edge.
+ const earlyCutout=ring.frontGap;
+ ud.navigationRayHit=!!targetFloorHit&&!earlyCutout;
+ ud.navigationRayPoint=targetFloorHit?.point?.clone()||null;
+ ud.floorMaskRingDetectedCutout=earlyCutout;
+ if(targetFloorHit&&!earlyCutout){
   state.side=0;state.index=0;
   return targetYaw;
  }
@@ -204,7 +227,15 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   const candidateYaw=targetYaw+state.side*offsets[i]*Math.PI/180;
   const floor=locustJoinedFloorMaskAhead(actor,candidateYaw,2.6);
   if(!floor)continue;
-  state.index=i;state.lockedYaw=candidateYaw;state.lockPending=true;state.hasBeenOffMask=false;
+  state.index=i;
+  const underfoot=locustJoinedFloorMaskRay(actor,0,0,5);
+  if(underfoot){
+   // Ring detection starts a detour while still on walkable floor, without
+   // forcing a persistent off-mask heading lock prematurely.
+   state.lockedYaw=null;state.lockPending=false;state.hasBeenOffMask=false;
+  }else{
+   state.lockedYaw=candidateYaw;state.lockPending=false;state.hasBeenOffMask=true;
+  }
   return candidateYaw;
  }
  state.sideFailed=true;
