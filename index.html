@@ -176,19 +176,17 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  return chosenYaw;
 }
 function locustFloorMaskRay(actor,dx,dz,reach){
- const p=actor.position,origin=new THREE.Vector3(p.x,p.y+1.35,p.z);
- const direction=new THREE.Vector3(dx,-.32,dz).normalize();
- locustNavigationRaycaster.set(origin,direction);locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=Math.max(5.2,reach*1.6);
- if(locustJoinedFloorMask){const hit=locustNavigationRaycaster.intersectObject(locustJoinedFloorMask,false)[0];if(hit)return hit}
+ // Cast vertically onto the actual walkable mask at a world-space probe point.
+ // dx/dz are the probe offset, not a direction vector.
+ const p=actor.position,origin=new THREE.Vector3(p.x+dx,p.y+2.2,p.z+dz);
+ locustNavigationRaycaster.set(origin,new THREE.Vector3(0,-1,0));
+ locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=5;
  const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
- return sourceMasks.length?locustNavigationRaycaster.intersectObjects(sourceMasks,false)[0]||null:null;
+ if(!sourceMasks.length)return null;
+ return locustNavigationRaycaster.intersectObjects(sourceMasks,false)[0]||null;
 }
 function locustFloorMaskAhead(actor,yaw,distance=1.5){
- const p=actor.position,origin=new THREE.Vector3(p.x+Math.sin(yaw)*distance,p.y+2.2,p.z+Math.cos(yaw)*distance);
- locustNavigationRaycaster.set(origin,new THREE.Vector3(0,-1,0));locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=5;
- if(locustJoinedFloorMask){const hit=locustNavigationRaycaster.intersectObject(locustJoinedFloorMask,false)[0];if(hit)return hit}
- const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
- return sourceMasks.length?locustNavigationRaycaster.intersectObjects(sourceMasks,false)[0]||null:null;
+ return locustFloorMaskRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
 }
 function locustTargetRay(actor,targetYaw,targetDistance){
  const p=actor.position,origin=new THREE.Vector3(p.x,.9,p.z),direction=new THREE.Vector3(Math.sin(targetYaw),0,Math.cos(targetYaw));
@@ -204,12 +202,14 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  // a point ahead in the intended travel direction.
  if(state.lockedYaw!==null){
   if(state.lockPending){state.lockPending=false;return state.lockedYaw}
-  if(locustFloorMaskAhead(actor,state.lockedYaw,1.25)){
+  // Unlock only after the actor itself has returned onto the walkable mask.
+  if(locustFloorMaskRay(actor,0,0,5)){
    state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;
    return targetYaw;
   }
   return state.lockedYaw;
  }
+ // Direct chase is permitted only when the actual mask exists ahead on target path.
  if(locustFloorMaskAhead(actor,targetYaw,1.25)){
   state.side=0;state.index=0;
   return targetYaw;
