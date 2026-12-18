@@ -176,6 +176,11 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   return targetYaw;
  }
  const offsets=[35,65,90,125,155,180];
+ if(state.sideFailed){
+  state.side=-state.side;
+  state.index=0;
+  state.sideFailed=false;
+ }
  if(!state.side){
   if(hit?.face){
    const n=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
@@ -184,18 +189,18 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   }else state.side=1;
   state.index=0;
  }
- const testSide=side=>{
-  for(let i=state.index;i<offsets.length;i++){
-   const yaw=targetYaw+side*offsets[i]*Math.PI/180;
-   const floor=locustFloorMaskAhead(actor,yaw,2.6);
-   if(!floor)continue;
-   state.side=side;state.index=i;state.lockedYaw=yaw;state.lockPending=true;return yaw;
-  }
-  return null;
- };
- let chosen=testSide(state.side);
- if(chosen===null){state.side=-state.side;state.index=0;chosen=testSide(state.side)}
- return chosen;
+ // Evaluate ONLY the committed side during this steering pass.
+ // If every remaining angle on this side misses the floor mask, defer
+ // switching sides until the next pass instead of probing both sides now.
+ for(let i=state.index;i<offsets.length;i++){
+  const candidateYaw=targetYaw+state.side*offsets[i]*Math.PI/180;
+  const floor=locustFloorMaskAhead(actor,candidateYaw,2.6);
+  if(!floor)continue;
+  state.index=i;state.lockedYaw=candidateYaw;state.lockPending=true;
+  return candidateYaw;
+ }
+ state.sideFailed=true;
+ return null;
 }
 function updateMonster(dt,t){
  if(!monster||!spawned)return;
@@ -218,7 +223,7 @@ function updateMonster(dt,t){
     for(const scale of [1,.7,.4,.2,.1]){
      const attempt=step*scale,nx=oldX+Math.sin(base)*attempt,nz=oldZ+Math.cos(base)*attempt;
      if(!monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ))continue;
-     const tangentActive=monster.userData?.tangentLock?.lockedYaw!==null;
+     const tangentActive=Number.isFinite(monster.userData?.tangentLock?.lockedYaw);
      // Normal chase must have floor-mask coverage at the exact candidate
      // position. Tangent lock is the deliberate exception: it keeps moving
      // in its committed direction while traversing an off-mask detour.
