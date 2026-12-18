@@ -193,7 +193,7 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
   const floor=locustFloorMaskRay(actor,dx,dz,Math.min(7,Math.max(2,targetDistance)));
   if(!floor)continue;
   const progress=dx*Math.sin(targetYaw)+dz*Math.cos(targetYaw);
-  const score=progress+(yaw===targetYaw?.15:0);
+  const score=progress+((yaw===targetYaw?0.15:0));
   if(score>bestScore){bestScore=score;best=yaw}
  }
  return best;
