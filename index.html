@@ -164,7 +164,7 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
 function locustFloorMaskRay(actor,dx,dz,reach){
  const p=actor.position,origin=new THREE.Vector3(p.x,p.y+1.35,p.z);
  const direction=new THREE.Vector3(dx,-.32,dz).normalize();
- locustNavigationRaycaster.set(origin,direction);locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=Math.max(4.5,reach*1.6);
+ locustNavigationRaycaster.set(origin,direction);locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=Math.max(5.2,reach*1.6);
  const masks=[];for(const g of chunks.values())if(g.userData.floorMask)masks.push(g.userData.floorMask);
  return locustNavigationRaycaster.intersectObjects(masks,false)[0]||null;
 }
