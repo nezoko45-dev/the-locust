@@ -150,23 +150,7 @@ function locustJoinedFloorMaskRay(actor,dx=0,dz=0,reach=24){
 function locustJoinedFloorMaskAhead(actor,yaw,distance=1.5){
  return locustJoinedFloorMaskRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
 }
-// Radial downward probes detect nearby floor-mask cutouts before the
-// Locust reaches them. Only the forward-facing arc triggers early steering.
-function locustFloorMaskRing(actor,yaw,radius=1.65,count=16){
- const samples=[];
- let frontGap=false,frontCoverage=0;
- for(let i=0;i<count;i++){
-  const angle=i*Math.PI*2/count;
-  const dx=Math.sin(angle)*radius,dz=Math.cos(angle)*radius;
-  const hit=locustJoinedFloorMaskRay(actor,dx,dz,5);
-  const forward=Math.sin(yaw)*Math.sin(angle)+Math.cos(yaw)*Math.cos(angle);
-  const isFront=forward>.25;
-  if(isFront){frontCoverage++;if(!hit)frontGap=true}
-  samples.push({angle,dx,dz,hit:!!hit,front:isFront});
- }
- actor.userData.floorMaskRing=samples;
- return {frontGap,frontCoverage,samples};
-}
+function locustMaskPathClear(actor,dx,dz,spacing=.16){const distance=Math.hypot(dx,dz),steps=Math.max(1,Math.ceil(distance/spacing));for(let i=1;i<=steps;i++){const t=i/steps;if(!locustJoinedFloorMaskRay(actor,dx*t,dz*t,5))return false}return true}
 function locustTargetRay(actor,targetYaw,targetDistance){
  const p=actor.position,origin=new THREE.Vector3(p.x,.9,p.z),direction=new THREE.Vector3(Math.sin(targetYaw),0,Math.cos(targetYaw));
  locustTargetRaycaster.set(origin,direction);locustTargetRaycaster.near=.05;locustTargetRaycaster.far=Math.max(.05,targetDistance-.9);
@@ -176,40 +160,15 @@ function locustTargetRay(actor,targetYaw,targetDistance){
 function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),hit=locustTargetRay(actor,targetYaw,targetDistance);
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null,lockPending:false,hasBeenOffMask:false});
- // A tangent heading is valid ONLY while the actor is physically off the
- // combined floor mask. The ahead probe can miss a cutout while the actor is
- // still standing on walkable floor, so verify underfoot before locking.
+ const underfootHit=locustJoinedFloorMaskRay(actor,0,0,5);
+ const stepDistance=Math.min(speed*Math.max(dt,0),Math.max(0,targetDistance-1.1));
+ const directMaskClear=!!underfootHit&&locustMaskPathClear(actor,Math.sin(targetYaw)*stepDistance,Math.cos(targetYaw)*stepDistance);
  if(state.lockedYaw!==null){
-  const underfootHit=locustJoinedFloorMaskRay(actor,0,0,5);
-  if(underfootHit){
-   // Still on (or newly back on) the mask: immediately abandon tangent mode
-   // and steer toward the player's current position.
-   state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;state.hasBeenOffMask=false;
-   const retargetDx=player.x-actor.position.x,retargetDz=player.z-actor.position.z;
-   const retargetYaw=Math.atan2(retargetDx,retargetDz);
-   ud.navigationMode='raycast-floor-mask-retarget-player';
-   ud.navigationRayHit=true;
-   return retargetYaw;
-  }
-  state.hasBeenOffMask=true;
-  state.lockPending=false;
-  return state.lockedYaw;
+  if(directMaskClear){state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;state.hasBeenOffMask=false}
+  else{state.lockPending=false;state.hasBeenOffMask=!underfootHit;return state.lockedYaw}
  }
- // Probe just beyond the next movement step. A long look-ahead can hit
- // walkable ground beyond a cutout and incorrectly authorize movement into it.
- const navProbeDistance=Math.max(.35,Math.min(.9,speed*Math.max(dt,0)+.08));
- const targetFloorHit=locustJoinedFloorMaskAhead(actor,targetYaw,navProbeDistance);
- const ring=locustFloorMaskRing(actor,targetYaw,1.65,16);
- // A center ray can still hit floor while the surrounding forward ring
- // already sees a cutout, so begin steering before reaching the edge.
- const earlyCutout=ring.frontGap;
- ud.navigationRayHit=!!targetFloorHit&&!earlyCutout;
- ud.navigationRayPoint=targetFloorHit?.point?.clone()||null;
- ud.floorMaskRingDetectedCutout=earlyCutout;
- if(targetFloorHit&&!earlyCutout){
-  state.side=0;state.index=0;
-  return targetYaw;
- }
+ ud.navigationRayHit=directMaskClear;ud.navigationRayPoint=directMaskClear?underfootHit.point.clone():null;ud.floorMaskRingDetectedCutout=false;
+ if(directMaskClear){state.side=0;state.index=0;return targetYaw}
  const offsets=[35,65,90,125,155,180];
  if(state.sideFailed){
   state.side=-state.side;
