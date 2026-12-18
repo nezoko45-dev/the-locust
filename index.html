@@ -180,7 +180,7 @@ function locustTargetBlocker(actor,targetYaw,targetDistance){
 function locustFindNearestRemainingMaskPoint(actor){
  const p=actor.position;return locustFindNearestMaskPoint(p.x,p.z);
 }
-function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
+function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),hit=locustTargetBlocker(actor,targetYaw,targetDistance);
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null,lockPending:false,hasBeenOffMask:false});
  const underfootHit=locustJoinedFloorMaskAt(actor.position.x,actor.position.z);
@@ -250,7 +250,7 @@ function updateMonster(dt,t){
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
   // Navigation is exclusively raycast-driven: target ray + floor-mask ray.
   // Missing floor mask commits the Locust to tangent steering until it reconnects.
-  const preferred=locustRaycastSteeringYaw(monster,targetYaw,.82,2.8,dt,speed,dist);
+  const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,dist);
   const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,dist-1.1));
   if(step>0){
    // A heading is accepted only after floor-mask ray validation at its movement point.
