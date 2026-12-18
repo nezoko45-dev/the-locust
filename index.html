@@ -116,7 +116,7 @@ function smoothAgentMouseLook(cam,ud,point,dt,initialYaw){
 }
 
 
-let locustFloorMasksVisible=false;const locustFloorMaskRaycaster=new THREE.Raycaster();function locustScreenFloorPosition(camera,sx,sy,floorY){locustFloorMaskRaycaster.setFromCamera(new THREE.Vector2(sx,sy),camera);const masks=[];for(const g of chunks.values())if(g.userData.floorMask)masks.push(g.userData.floorMask);const hit=locustFloorMaskRaycaster.intersectObjects(masks,false)[0];return hit?hit.point.clone():null}
+let locustFloorMasksVisible=false;const locustFloorMaskRaycaster=new THREE.Raycaster();function locustScreenFloorPosition(camera,sx,sy,floorY){locustFloorMaskRaycaster.setFromCamera(new THREE.Vector2(sx,sy),camera);const hit=locustJoinedFloorMask?locustFloorMaskRaycaster.intersectObject(locustJoinedFloorMask,false)[0]:null;return hit?hit.point.clone():null}
 function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const p=actor.position,ud=actor.userData||(actor.userData={}),frameDt=Math.max(0,Math.min(dt,.05)),look=7.5;
  const cam=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
