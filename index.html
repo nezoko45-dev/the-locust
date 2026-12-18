@@ -197,13 +197,12 @@ function locustCameraMaskPoints(actor,targetYaw){
 function locustNearestCameraMaskPoint(actor,targetYaw,maxDistance=6.5){
  const p=actor.position;let best=null,bestD=Infinity;for(const q of locustCameraMaskPoints(actor,targetYaw)){const d=Math.hypot(q.x-p.x,q.z-p.z);if(d<bestD&&d<=maxDistance){bestD=d;best={x:q.x,z:q.z,y:q.y,distance:d}}}return best;
 }
-function locustFindNearestRemainingMaskPoint(actor){
- const p=actor.position;return locustFindNearestMaskPoint(p.x,p.z);
-}
+function locustFindNearestRemainingMaskPoint(actor,targetYaw=actor.rotation?.y||0){return locustNearestCameraMaskPoint(actor,targetYaw,6.5)}
 function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),hit=locustTargetBlocker(actor,targetYaw,targetDistance);
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null,lockPending:false,hasBeenOffMask:false});
- const cameraMaskPoint=locustNearestCameraMaskPoint(actor,targetYaw,.58);\n  const underfootHit=cameraMaskPoint&&cameraMaskPoint.distance<.58?{point:new THREE.Vector3(cameraMaskPoint.x,cameraMaskPoint.y,cameraMaskPoint.z),walkable:true}:null;
+ const cameraMaskPoint=locustNearestCameraMaskPoint(actor,targetYaw,.58);
+  const underfootHit=cameraMaskPoint&&cameraMaskPoint.distance<.58?{point:new THREE.Vector3(cameraMaskPoint.x,cameraMaskPoint.y,cameraMaskPoint.z),walkable:true}:null;
  if(underfootHit){
   // Continuously record the exact last known walkable point on the joined mask.
   // This is the recovery destination if the Locust later steps into a cutout.
