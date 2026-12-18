@@ -109,7 +109,7 @@ function locustLookForClearSpaceYaw(actor,targetYaw,radius,bodyHeight,dt=1/60){
  const cam=ud.clearSpaceLookCamera||(ud.clearSpaceLookCamera=new THREE.PerspectiveCamera(76,1.5,.1,40));
  cam.aspect=1.5;cam.fov=76;cam.near=.1;cam.far=18;cam.position.set(p.x,p.y+1.25,p.z);
  if(!ud.agentMouseLook)ud.agentMouseLook={yaw:targetYaw+Math.PI,pitch:-.08};
- const targetLook={x:p.x+Math.sin(targetYaw)*8,y:0,z:p.z+Math.cos(targetYaw)*8};
+ const targetLook={x:p.x+Math.sin(targetYaw)*7,y:p.y-5.75,z:p.z+Math.cos(targetYaw)*7};
  smoothAgentMouseLook(cam,ud,targetLook,frameDt,targetYaw+Math.PI);cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
  const obstacles=nearbyObstacles(p.x,p.z,18),projected=[];
  // Sensor camera remains aimed at the floor ahead for the entire scan.
@@ -198,7 +198,7 @@ function updateMonster(dt,t){
     // Keep the perspective camera pointed along the exact validated movement
     // heading so its view and the Locust body can never disagree.
     const ud=monster.userData||(monster.userData={}),cam=ud.clearSpaceLookCamera;
-    if(cam){const lookPoint={x:oldX+Math.sin(moveYaw)*7,y:monster.position.y+.8,z:oldZ+Math.cos(moveYaw)*7};smoothAgentMouseLook(cam,ud,lookPoint,Math.max(dt,.016),moveYaw+Math.PI);cam.updateMatrixWorld(true);}
+    if(cam){const lookPoint={x:oldX+Math.sin(moveYaw)*7,y:monster.position.y-5.75,z:oldZ+Math.cos(moveYaw)*7};smoothAgentMouseLook(cam,ud,lookPoint,Math.max(dt,.016),moveYaw+Math.PI);cam.updateMatrixWorld(true);}
     monsterStuckTime=0;monster.userData.navigationMode=moveStep<step*.99?'camera-aligned-escape-step':'camera-aligned-empty-space-moving';
    }else{
     monsterStuckTime+=dt;monster.userData.navigationMode='camera-turn-blocked-no-safe-step';
