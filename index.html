@@ -280,10 +280,10 @@ function updateMonster(dt,t){
      const attempt=step*scale,nx=oldX+Math.sin(base)*attempt,nz=oldZ+Math.cos(base)*attempt;
      if(!monsterMoveClear(nx,nz,.82,2.8,oldX,oldZ))continue;
      const tangentActive=Number.isFinite(monster.userData?.tangentLock?.lockedYaw);
-     // Normal chase must have floor-mask coverage at the exact candidate
-     // position. Tangent lock is the deliberate exception: it keeps moving
-     // in its committed direction while traversing an off-mask detour.
-     if(!tangentActive&&!locustJoinedFloorMaskAt(nx,nz))continue;
+     const tangentRecovery=tangentActive&&monster.userData?.tangentLock?.hasBeenOffMask===true;
+     // Only the explicit off-mask recovery may cross missing floor. A tangent
+     // selected while already on the mask must remain on the joined mask.
+     if(!tangentRecovery&&!locustJoinedFloorMaskAt(nx,nz))continue;
      moveYaw=base;moveStep=attempt;moved=true;break;
     }
    }
