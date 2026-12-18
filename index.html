@@ -183,6 +183,13 @@ function locustFloorMaskRay(actor,dx,dz,reach){
  const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
  return sourceMasks.length?locustNavigationRaycaster.intersectObjects(sourceMasks,false)[0]||null:null;
 }
+function locustFloorMaskAhead(actor,yaw,distance=1.5){
+ const p=actor.position,origin=new THREE.Vector3(p.x+Math.sin(yaw)*distance,p.y+2.2,p.z+Math.cos(yaw)*distance);
+ locustNavigationRaycaster.set(origin,new THREE.Vector3(0,-1,0));locustNavigationRaycaster.near=0;locustNavigationRaycaster.far=5;
+ if(locustJoinedFloorMask){const hit=locustNavigationRaycaster.intersectObject(locustJoinedFloorMask,false)[0];if(hit)return hit}
+ const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
+ return sourceMasks.length?locustNavigationRaycaster.intersectObjects(sourceMasks,false)[0]||null:null;
+}
 function locustTargetRay(actor,targetYaw,targetDistance){
  const p=actor.position,origin=new THREE.Vector3(p.x,.9,p.z),direction=new THREE.Vector3(Math.sin(targetYaw),0,Math.cos(targetYaw));
  locustTargetRaycaster.set(origin,direction);locustTargetRaycaster.near=.05;locustTargetRaycaster.far=Math.max(.05,targetDistance-.9);
@@ -194,11 +201,11 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null});
  if(state.lockedYaw!==null){
   if(state.lockPending){state.lockPending=false;return state.lockedYaw}
-  // Keep the selected tangent heading while the direct navigation ray
-  // still misses the floor mask. Do not test the tangent heading here:
-  // that direction was already validated when it was selected.
-  const directFloor=locustFloorMaskRay(actor,Math.sin(targetYaw),Math.cos(targetYaw),Math.min(8,Math.max(2,targetDistance)));
-  if(directFloor){state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;return targetYaw}
+  // Stay committed to the tangent movement heading until the floor mask
+  // is physically present ahead along that same heading.
+  if(locustFloorMaskAhead(actor,state.lockedYaw,1.5)){
+   state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;return targetYaw;
+  }
   return state.lockedYaw;
  }
  if(!hit){
