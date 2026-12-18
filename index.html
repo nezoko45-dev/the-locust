@@ -140,7 +140,18 @@ let locustFloorMasksVisible=false;function locustFloorMaskRay(actor,dx=0,dz=0,re
  }
  if(!sourceMasks.length)return null;
  const hits=locustNavigationRaycaster.intersectObjects(sourceMasks,false);
- return hits.length?hits[0]:null;
+ if(!hits.length)return null;
+ // Geometry masks can overlap at chunk seams or leave triangles across a
+ // cutout. Treat the collider footprint as the authoritative mask hole:
+ // reject a floor hit whenever its XZ point lies inside any tree/branch
+ // clearance capsule, even if another mask triangle also reports a hit.
+ const hit=hits[0],hx=hit.point.x,hz=hit.point.z;
+ const nearby=nearbyObstacles(hx,hz,3);
+ for(const obstacle of nearby){
+  const clearance=obstacle.r+.12;
+  if(pointSegmentDistanceSq(hx,hz,obstacle)<clearance*clearance)return null;
+ }
+ return hit;
 }
 function locustFloorMaskAhead(actor,yaw,distance=1.5){
  return locustFloorMaskRay(actor,Math.sin(yaw)*distance,Math.cos(yaw)*distance,5);
