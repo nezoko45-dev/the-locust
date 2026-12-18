@@ -194,8 +194,11 @@ function locustRaycastSteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,tar
  const state=ud.tangentLock||(ud.tangentLock={side:0,index:0,lockedYaw:null});
  if(state.lockedYaw!==null){
   if(state.lockPending){state.lockPending=false;return state.lockedYaw}
-  const lockedFloor=locustFloorMaskRay(actor,Math.sin(state.lockedYaw),Math.cos(state.lockedYaw),Math.min(7,Math.max(2,targetDistance)));
-  if(lockedFloor){state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;return targetYaw}
+  // Keep the selected tangent heading while the direct navigation ray
+  // still misses the floor mask. Do not test the tangent heading here:
+  // that direction was already validated when it was selected.
+  const directFloor=locustFloorMaskRay(actor,Math.sin(targetYaw),Math.cos(targetYaw),Math.min(8,Math.max(2,targetDistance)));
+  if(directFloor){state.lockedYaw=null;state.side=0;state.index=0;state.lockPending=false;return targetYaw}
   return state.lockedYaw;
  }
  if(!hit){
