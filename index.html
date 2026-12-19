@@ -232,20 +232,13 @@ function locustCameraMaskPoints(actor,targetYaw){return locustAllMaskPositions()
 function locustNearestCameraMaskPoint(actor,targetYaw,maxDistance=6.5){const p=actor.position;let best=null,bd=Infinity;for(const q of locustAllMaskPositions()){const d=Math.hypot(q.x-p.x,q.z-p.z);if(d<bd&&d<=maxDistance){bd=d;best={x:q.x,y:q.y,z:q.z,distance:d}}}return best;}
 function locustFindNearestRemainingMaskPoint(actor,targetYaw=actor.rotation?.y||0){return locustNearestCameraMaskPoint(actor,targetYaw,6.5)}
 function locustResolveMaskTarget(actor,targetX,targetZ){
- if(locustFloorMaskRayHit(targetX,targetZ,actor))return {x:targetX,z:targetZ,onMask:true};
+ if(locustFloorMaskRayHit(targetX,targetZ,actor)){actor.userData.maskTargetCache=null;return {x:targetX,z:targetZ,onMask:true};}
  const cache=actor.userData.maskTargetCache;
  if(cache&&Math.hypot(cache.sourceX-targetX,cache.sourceZ-targetZ)<.45&&locustFloorMaskRayHit(cache.x,cache.z,actor))return cache;
- let best=null;
- for(let radius=.35;radius<=8;radius+=.35){
-  for(let i=0;i<24;i++){
-   const a=i*Math.PI*2/24,x=targetX+Math.cos(a)*radius,z=targetZ+Math.sin(a)*radius;
-   if(!locustFloorMaskRayHit(x,z,actor))continue;
-   if(!best||Math.hypot(x-targetX,z-targetZ)<best.distance)best={x,z,distance:Math.hypot(x-targetX,z-targetZ)};
-  }
-  if(best)break;
- }
- if(!best)return null;
- const resolved={x:best.x,z:best.z,onMask:false,sourceX:targetX,sourceZ:targetZ};actor.userData.maskTargetCache=resolved;return resolved;
+ // No acquisition radius: resolve to the nearest available point anywhere on the loaded global floor mask.
+ const nearest=locustFindNearestMaskPoint(targetX,targetZ);
+ if(!nearest)return null;
+ const resolved={x:nearest.x,z:nearest.z,onMask:false,sourceX:targetX,sourceZ:targetZ,distance:nearest.distance};actor.userData.maskTargetCache=resolved;return resolved;
 }
 function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
