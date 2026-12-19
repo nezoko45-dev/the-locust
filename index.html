@@ -177,19 +177,31 @@ function locustBuildMaskIndex(){
  mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;
  const stamp=[g.id,a.count,a.version,ix?.count||0,ix?.version||0].join(':');
  if(locustGeneratedMaskIndex?.mesh===mesh&&locustGeneratedMaskIndex.stamp===stamp)return locustGeneratedMaskIndex;
- const cell=.16,grid=new Map(),points=[],v0=new THREE.Vector3(),v1=new THREE.Vector3(),v2=new THREE.Vector3();
- const add=(x,y,z)=>{const q={x,y,z};points.push(q);const k=Math.floor(x/cell)+','+Math.floor(z/cell);let bucket=grid.get(k);if(!bucket)grid.set(k,bucket=[]);bucket.push(q)};
+ // Rasterize each triangle into one shared, deduplicated world-space grid.
+ // This avoids the previous per-triangle barycentric n-squared point explosion.
+ const cell=.24,grid=new Map(),points=[],seen=new Set(),v0=new THREE.Vector3(),v1=new THREE.Vector3(),v2=new THREE.Vector3();
+ const add=(x,y,z)=>{
+  const gx=Math.floor(x/cell),gz=Math.floor(z/cell),gy=Math.round(y*4),key=gx+','+gz+','+gy;
+  if(seen.has(key))return;seen.add(key);
+  const q={x,y,z};points.push(q);const bucketKey=gx+','+gz;let bucket=grid.get(bucketKey);if(!bucket)grid.set(bucketKey,bucket=[]);bucket.push(q);
+ };
  const count=ix?ix.count:a.count;
  for(let i=0;i+2<count;i+=3){
   v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);
   v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);
   v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
-  const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.max(1,Math.ceil(edge/cell));
-  for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const b=u/n,c=v/n,d=1-b-c;add(v0.x*d+v1.x*b+v2.x*c,v0.y*d+v1.y*b+v2.y*c,v0.z*d+v1.z*b+v2.z*c)}
+  const minX=Math.min(v0.x,v1.x,v2.x),maxX=Math.max(v0.x,v1.x,v2.x),minZ=Math.min(v0.z,v1.z,v2.z),maxZ=Math.max(v0.z,v1.z,v2.z);
+  const den=(v1.z-v2.z)*(v0.x-v2.x)+(v2.x-v1.x)*(v0.z-v2.z);if(Math.abs(den)<1e-10)continue;
+  for(let gx=Math.floor(minX/cell);gx<=Math.floor(maxX/cell);gx++)for(let gz=Math.floor(minZ/cell);gz<=Math.floor(maxZ/cell);gz++){
+   const x=(gx+.5)*cell,z=(gz+.5)*cell;
+   const u=((v1.z-v2.z)*(x-v2.x)+(v2.x-v1.x)*(z-v2.z))/den;
+   const v=((v2.z-v0.z)*(x-v2.x)+(v0.x-v2.x)*(z-v2.z))/den,w=1-u-v;
+   if(u>=-1e-5&&v>=-1e-5&&w>=-1e-5)add(x,u*v0.y+v*v1.y+w*v2.y,z);
+  }
  }
  return locustGeneratedMaskIndex={mesh,stamp,cell,grid,points};
 }
-function locustMaskPointAt(x,z,level=0,maxDistance=.24){
+function locustMaskPointAt(x,z,level=0,maxDistance=.22){
  const index=locustBuildMaskIndex();if(!index)return null;
  const cx=Math.floor(x/index.cell),cz=Math.floor(z/index.cell),range=Math.ceil(maxDistance/index.cell)+1;let best=null,bestScore=Infinity;
  for(let ix=cx-range;ix<=cx+range;ix++)for(let iz=cz-range;iz<=cz+range;iz++){
@@ -199,8 +211,8 @@ function locustMaskPointAt(x,z,level=0,maxDistance=.24){
  return best;
 }
 function locustMaskTargetRayClear(x1,z1,x2,z2,level=0){
- const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(1,Math.ceil(d/.16));
- for(let i=1;i<=steps;i++){const t=i/steps;if(!locustMaskPointAt(x1+(x2-x1)*t,z1+(z2-z1)*t,level,.23))return false}
+ const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(1,Math.ceil(d/.24));
+ for(let i=1;i<=steps;i++){const t=i/steps;if(!locustMaskPointAt(x1+(x2-x1)*t,z1+(z2-z1)*t,level,.22))return false}
  return true;
 }
 function locustNearestMaskPosition(x,z,level=0,maxDistance=8){
