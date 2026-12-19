@@ -258,9 +258,12 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
  state.maskOn=false;state.maskHitFrames=0;state.maskMissFrames=(state.maskMissFrames||0)+1;state.hasBeenOffMask=true;
  const last=ud.lastValidMaskPosition;
  if(last){const rx=last.x-actor.position.x,rz=last.z-actor.position.z;if(Math.hypot(rx,rz)>.12){ud.navigationMode='OFF_MASK_RETURN_TO_RECORDED_MASK_POSITION';ud.navigationRecoveryTarget={x:last.x,z:last.z};return Math.atan2(rx,rz);}}
- const nearest=locustNearestMaskPosition(actor.position.x,actor.position.z,actor.position.y||0,8);
+ let nearest=locustNearestMaskPosition(actor.position.x,actor.position.z,actor.position.y||0,8);
+ // If the monster is farther from the mesh, find the closest point on the
+ // actual joined blue-mask triangles. Never steer directly across missing floor.
+ if(!nearest)nearest=locustFindNearestMaskPoint(actor.position.x,actor.position.z);
  if(nearest){ud.navigationMode='OFF_MASK_RETURN_TO_NEAREST_MASK_POSITION';ud.navigationRecoveryTarget={x:nearest.x,z:nearest.z};return Math.atan2(nearest.x-actor.position.x,nearest.z-actor.position.z);}
- ud.navigationMode='OFF_MASK_NO_MASK_POSITION_FOUND';return targetYaw;
+ ud.navigationMode='OFF_MASK_WAITING_FOR_FLOOR_MASK';ud.navigationRecoveryTarget=null;return null;
 }
 
 
@@ -298,7 +301,7 @@ function updateMonster(dt,t){
  else{
   monsterState='charge';playAnim('run');
   const speed=7;
-  // Navigation uses direct joined-mask geometry checks and collider-based obstacle clearance.
+  // Track the target through the joined blue floor mask; never cut across mask holes.
   const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist);
   // Turn toward the selected mask route every frame, even when movement is rejected.
   const faceYaw=Number.isFinite(preferred)?preferred:targetYaw;
@@ -321,8 +324,6 @@ function updateMonster(dt,t){
     return false;
    };
    if(Number.isFinite(base))tryHeading(base,[1,.7,.4,.2,.1]);
-   // If off the mask with no recovery point, keep pursuing instead of freezing.
-   if(!moved&&recoveringOffMask&&!recoveryPoint&&Number.isFinite(targetYaw))tryHeading(targetYaw,[1,.7,.4,.2,.1]);
    // If the preferred heading is blocked, test one tangent side at a time.
    if(!moved&&!recoveringOffMask){
     const lock=monster.userData.tangentLock||(monster.userData.tangentLock={side:1,index:0});
