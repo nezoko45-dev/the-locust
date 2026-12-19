@@ -108,7 +108,7 @@ function locustRebuildJoinedFloorMask(){
   }
   const part=new THREE.ExtrudeGeometry(shape,{depth:0.0127,bevelEnabled:false,curveSegments:4}),src=part.attributes.position,idx=part.index,count=idx?idx.count:src.count;
   const positions=new Float32Array(count*3);
-  for(let i=0;i<count;i++){const vi=idx?idx.getX(i):i,j=i*3;positions[j]=src.getX(vi)+cx*CHUNK;positions[j+1]=-.0927+src.getZ(vi);positions[j+2]=-src.getY(vi)+cz*CHUNK;}
+  for(let i=0;i<count;i++){const vi=idx?idx.getX(i):i,j=i*3;positions[j]=src.getX(vi)+cx*CHUNK;positions[j+1]=.1746+src.getZ(vi);positions[j+2]=-src.getY(vi)+cz*CHUNK;}
   part.dispose();parts.push(positions);total+=positions.length;
  }
  if(!total){if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere();}locustGeneratedMaskIndex=null;locustBuildMaskTriangleCache(null);return;}
