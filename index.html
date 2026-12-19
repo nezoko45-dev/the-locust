@@ -177,7 +177,7 @@ function locustBuildMaskIndex(){
  mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;
  const stamp=[g.id,a.count,a.version,ix?.count||0,ix?.version||0].join(':');
  if(locustGeneratedMaskIndex?.mesh===mesh&&locustGeneratedMaskIndex.stamp===stamp)return locustGeneratedMaskIndex;
- const cell=.16,grid=new Map(),points=[],v0=new THREE(),v1=new THREE(),v2=new THREE();
+ const cell=.16,grid=new Map(),points=[],v0=new THREE.Vector3(),v1=new THREE.Vector3(),v2=new THREE.Vector3();
  const add=(x,y,z)=>{const q={x,y,z};points.push(q);const k=Math.floor(x/cell)+','+Math.floor(z/cell);let bucket=grid.get(k);if(!bucket)grid.set(k,bucket=[]);bucket.push(q)};
  const count=ix?ix.count:a.count;
  for(let i=0;i+2<count;i+=3){
