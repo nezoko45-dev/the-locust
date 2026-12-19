@@ -241,7 +241,7 @@ function locustResolveMaskTarget(actor,targetX,targetZ){
  const resolved={x:nearest.x,z:nearest.z,onMask:false,sourceX:targetX,sourceZ:targetZ,distance:nearest.distance};actor.userData.maskTargetCache=resolved;return resolved;
 }
 const locustFixedRayAnchors=new WeakMap();
-function locustFixedMaskRayGuide(actor,targetYaw){
+function locustFixedMaskRayGuide(actor,targetYaw,radius,bodyHeight){
  const p=actor.position,spacing=3.5,gx=Math.round(p.x/spacing),gz=Math.round(p.z/spacing),ud=actor.userData||(actor.userData={});
  let anchors=locustFixedRayAnchors.get(actor);if(!anchors)locustFixedRayAnchors.set(actor,anchors=new Map());
  const active=new Set(),dx=Math.sin(targetYaw),dz=Math.cos(targetYaw),candidates=[];
@@ -258,7 +258,7 @@ function locustFixedMaskRayGuide(actor,targetYaw){
  for(const c of candidates){
   const d=Math.min(3.5,c.len),x=p.x+c.vx*d,z=p.z+c.vz*d;
   if(!locustMaskTargetRayClear(p.x,p.z,x,z,p.y||0))continue;
-  if(!monsterMoveClear(actor,x-p.x,z-p.z))continue;
+  if(!monsterMoveClear(x,z,radius,bodyHeight,p.x,p.z))continue;
   return Math.atan2(c.vx,c.vz);
  }
  return null;
@@ -270,7 +270,7 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
   ud.lastValidMaskPosition={x:actor.position.x,z:actor.position.z};
   state.maskOn=true;state.maskMissFrames=0;state.maskHitFrames=(state.maskHitFrames||0)+1;
   if(state.hasBeenOffMask){state.hasBeenOffMask=false;state.lockedYaw=null;state.index=0;ud.navigationRecoveryTarget=null;}
-  const rayYaw=locustFixedMaskRayGuide(actor,targetYaw);
+  const rayYaw=locustFixedMaskRayGuide(actor,targetYaw,radius,bodyHeight);
   if(rayYaw!==null){state.lockedYaw=null;state.index=0;ud.navigationMode='FIXED_MASK_RAY_STEERING';return rayYaw;}
   // Tangent detouring while on the mesh is not off-mask recovery.
   const tangent=locustFloorMaskTangentYaw(actor,targetYaw);
