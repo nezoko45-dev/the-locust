@@ -250,7 +250,7 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
   const step=Math.min(speed*Math.max(0,dt),Math.max(0,targetDistance-.12));
   const directClear=step<=0||locustMaskTargetRayClear(actor.position.x,actor.position.z,actor.position.x+Math.sin(targetYaw)*targetDistance,actor.position.z+Math.cos(targetYaw)*targetDistance,actor.position.y||0);
   if(directClear){state.lockedYaw=null;state.index=0;ud.navigationMode='FLOOR_MASK_RAY_DIRECT';return targetYaw;}
-  state.hasBeenOffMask=true;
+  // Tangent detouring while on the mesh is not off-mask recovery.
   const tangent=locustFloorMaskTangentYaw(actor,targetYaw);
   if(tangent!==null){state.lockedYaw=tangent;ud.navigationMode='FLOOR_MASK_EDGE_TANGENT_LOCKED';return tangent;}
   ud.navigationMode='FLOOR_MASK_NO_TANGENT_RAY';return null;
@@ -267,11 +267,13 @@ function updateMonster(dt,t){
  if(!monster||!spawned)return;
  if(playerDead){if(mixer)mixer.update(dt);if(t>=respawnAt)respawnPlayer();return}
  const dx=player.x-monster.position.x,dz=player.z-monster.position.z,dist=Math.hypot(dx,dz),rawTargetYaw=Math.atan2(dx,dz),maskTarget=locustResolveMaskTarget(monster,player.x,player.z),navX=maskTarget?maskTarget.x:player.x,navZ=maskTarget?maskTarget.z:player.z,navDx=navX-monster.position.x,navDz=navZ-monster.position.z,navDist=Math.hypot(navDx,navDz),targetYaw=Math.atan2(navDx,navDz);
- const recoveringOffMask=monster.userData?.tangentLock?.hasBeenOffMask===true||monster.userData?.navigationMode==='off-mask-return-to-recorded-mask-position';
+ const oldX=monster.position.x,oldZ=monster.position.z;
+ // Only the actual underfoot mesh test decides whether this is recovery.
+ const recoveringOffMask=!locustFloorMaskRayHit(oldX,oldZ,monster);
  if(dist<1.45&&!recoveringOffMask){monsterState='attack';killPlayer();}
  else{
   monsterState='charge';playAnim('run');
-  const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
+  const speed=7;
   // Navigation uses direct joined-mask geometry checks and collider-based obstacle clearance.
   const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist);
   // Turn toward the selected mask route every frame, even when movement is rejected.
