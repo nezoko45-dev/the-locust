@@ -94,19 +94,37 @@ function locustFindNearestMaskPoint(x,z){
  }
  return best;
 }
-function locustMergeChunkFloorGeometry(meshes){
- const positions=[],v=new THREE.Vector3();
- for(const mesh of meshes){if(!mesh?.geometry?.attributes?.position)continue;mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index,count=ix?ix.count:a.count;
-  for(let i=0;i+2<count;i+=3)for(let k=0;k<3;k++){const vi=ix?ix.getX(i+k):i+k;v.fromBufferAttribute(a,vi).applyMatrix4(mesh.matrixWorld);positions.push(v.x,v.y,v.z);}
- }
- if(!positions.length)return null;
- const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
-}
 function locustRebuildJoinedFloorMask(){
- const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean),geo=locustMergeChunkFloorGeometry(sourceMasks);
- for(const source of sourceMasks){source.visible=false;source.userData.joinedIntoSingleMask=true;}
+ const keys=[...chunks.keys()],remaining=new Set(keys),components=[];
+ while(remaining.size){
+  const first=remaining.values().next().value,[sx,sz]=first.split(',').map(Number),queue=[[sx,sz]],component=[];remaining.delete(first);
+  for(let qi=0;qi<queue.length;qi++){
+   const [x,z]=queue[qi];component.push([x,z]);
+   for(const [nx,nz] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){const k=nx+','+nz;if(remaining.delete(k))queue.push([nx,nz]);}
+  }
+  components.push(component);
+ }
+ const shapes=[];
+ for(const component of components){
+  const xs=component.map(p=>p[0]),zs=component.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs),shape=new THREE.Shape();
+  shape.moveTo(minX*CHUNK,-minZ*CHUNK);shape.lineTo((maxX+1)*CHUNK,-minZ*CHUNK);shape.lineTo((maxX+1)*CHUNK,-(maxZ+1)*CHUNK);shape.lineTo(minX*CHUNK,-(maxZ+1)*CHUNK);shape.closePath();
+  const loaded=new Set(component.map(([x,z])=>x+','+z));
+  for(let x=minX;x<=maxX;x++)for(let z=minZ;z<=maxZ;z++)if(!loaded.has(x+','+z)){
+   const x0=x*CHUNK,x1=x0+CHUNK,y0=-z*CHUNK,y1=-(z+1)*CHUNK,hole=new THREE.Path();
+   hole.moveTo(x0,y0);hole.lineTo(x0,y1);hole.lineTo(x1,y1);hole.lineTo(x1,y0);hole.closePath();shape.holes.push(hole);
+  }
+  for(const [cx,cz] of component)for(const o of chunks.get(cx+','+cz).userData.colliders){
+   const ax=o.ax,ay=-o.az,bx=o.bx,by=-o.bz,r=o.r+.47,dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
+   if(len<1e-5)hole.absarc(ax,ay,r,0,Math.PI*2,true);
+   else{const angle=Math.atan2(dy,dx),nx=-dy/len*r,ny=dx/len*r;hole.moveTo(ax+nx,ay+ny);hole.lineTo(bx+nx,by+ny);hole.absarc(bx,by,r,angle+Math.PI/2,angle-Math.PI/2,true);hole.lineTo(ax-nx,ay-ny);hole.absarc(ax,ay,r,angle-Math.PI/2,angle-3*Math.PI/2,true);hole.closePath();}
+   shape.holes.push(hole);
+  }
+  shapes.push(shape);
+ }
+ let geo=null;
+ if(shapes.length){geo=new THREE.ExtrudeGeometry(shapes,{depth:0.0508,bevelEnabled:false,curveSegments:8});geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();}
  if(!geo){if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere();}locustGeneratedMaskIndex=null;locustBuildMaskTriangleCache(null);return;}
- if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x00ff9d,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.88:0,depthWrite:false,depthTest:true}));locustJoinedFloorMask.name='Locust_ContinuousGroundPlane_WithCutouts';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});locustJoinedFloorMask.frustumCulled=false;scene.add(locustJoinedFloorMask);}
+ if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x00ff9d,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.88:0,depthWrite:false,depthTest:true}));locustJoinedFloorMask.name='Locust_Global_Continuous_Solid_Floor_Mask';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,globalGenerated:true,thickness:0.0508});locustJoinedFloorMask.frustumCulled=false;locustJoinedFloorMask.rotation.x=-Math.PI/2;locustJoinedFloorMask.position.y=-.1158;scene.add(locustJoinedFloorMask);}
  else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo;}
  locustJoinedFloorMask.updateMatrixWorld(true);locustBuildMaskTriangleCache(geo);locustGeneratedMaskIndex=null;
 }
@@ -116,21 +134,16 @@ function buildChunk(cx,cz){
  const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
  for(let i=0;i<10;i++){const seed=(cx*73856093+cz*19349663+i*83492791)>>>0,x=seeded(seed)*CHUNK,z=seeded(seed+9)*CHUNK;if(Math.hypot(cx*CHUNK+x,cz*CHUNK+z)<8)continue;makeTree(g,x,z,seed);}
  for(let i=0;i<2;i++){const seed=(cx*9137+cz*7919+i*1777)>>>0,x=seeded(seed)*CHUNK,z=seeded(seed+2)*CHUNK,a=new THREE.Vector3(x,.35,z),b=new THREE.Vector3(x+(seeded(seed+3)-.5)*8,.2,z+(seeded(seed+4)-.5)*8);beam(a,b,.17,branchMat,g);}
- const floorShape=new THREE.Shape();floorShape.moveTo(0,0);floorShape.lineTo(CHUNK,0);floorShape.lineTo(CHUNK,-CHUNK);floorShape.lineTo(0,-CHUNK);floorShape.closePath();
- for(const o of g.userData.colliders){
-  const ax=o.ax-cx*CHUNK,ay=-(o.az-cz*CHUNK),bx=o.bx-cx*CHUNK,by=-(o.bz-cz*CHUNK),r=o.r+.47,dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
-  if(len<1e-5)hole.absarc(ax,ay,r,0,Math.PI*2,true);
-  else{const angle=Math.atan2(dy,dx),nx=-dy/len*r,ny=dx/len*r;hole.moveTo(ax+nx,ay+ny);hole.lineTo(bx+nx,by+ny);hole.absarc(bx,by,r,angle+Math.PI/2,angle-Math.PI/2,true);hole.lineTo(ax-nx,ay-ny);hole.absarc(ax,ay,r,angle-Math.PI/2,angle-3*Math.PI/2,true);hole.closePath();}
-  floorShape.holes.push(hole);
- }
- const floorMask=new THREE.Mesh(new THREE.ExtrudeGeometry(floorShape,{depth:0.0508,bevelEnabled:false,curveSegments:8}),new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));floorMask.rotation.x=-Math.PI/2;floorMask.position.set(0,-.1158,0);Object.assign(floorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});floorMask.frustumCulled=false;g.add(floorMask);g.userData.floorMask=floorMask;
- chunks.set(key,g);worldObstacles.push(...g.userData.colliders);locustRebuildJoinedFloorMask();
+ chunks.set(key,g);worldObstacles.push(...g.userData.colliders);
 }
+
 function updateChunks(){
  const centers=[{x:Math.floor(camera.position.x/CHUNK),z:Math.floor(camera.position.z/CHUNK)}];
  if(monster&&spawned)centers.push({x:Math.floor(monster.position.x/CHUNK),z:Math.floor(monster.position.z/CHUNK)});
- for(const c of centers)for(let x=c.x-KEEP;x<=c.x+KEEP;x++)for(let z=c.z-KEEP;z<=c.z+KEEP;z++)buildChunk(x,z);
- for(const [k,g] of chunks){const [x,z]=k.split(',').map(Number);if(!centers.some(c=>Math.abs(x-c.x)<=KEEP+1&&Math.abs(z-c.z)<=KEEP+1)){world.remove(g);for(const o of g.userData.colliders){const i=worldObstacles.indexOf(o);if(i>=0)worldObstacles.splice(i,1);}chunks.delete(k);locustRebuildJoinedFloorMask();}}
+ let maskChanged=false;
+ for(const c of centers)for(let x=c.x-KEEP;x<=c.x+KEEP;x++)for(let z=c.z-KEEP;z<=c.z+KEEP;z++){const before=chunks.size;buildChunk(x,z);if(chunks.size!==before)maskChanged=true;}
+ for(const [k,g] of chunks){const [x,z]=k.split(',').map(Number);if(!centers.some(c=>Math.abs(x-c.x)<=KEEP+1&&Math.abs(z-c.z)<=KEEP+1)){world.remove(g);for(const o of g.userData.colliders){const i=worldObstacles.indexOf(o);if(i>=0)worldObstacles.splice(i,1);}chunks.delete(k);maskChanged=true;}}
+ if(maskChanged)locustRebuildJoinedFloorMask();
 }
 let locustSteeringGizmosEnabled=false;const locustSteerToggle=document.createElement('button');locustSteerToggle.id='steeringGizmoToggle';locustSteerToggle.textContent='STEERING GIZMOS: OFF';locustSteerToggle.style.cssText='position:fixed;right:16px;top:16px;z-index:20;pointer-events:auto;padding:10px 14px;background:#102018;border:2px solid #8de8bd;color:#d9ffeb;border-radius:7px;font:700 12px system-ui;letter-spacing:.06em;cursor:pointer';document.body.appendChild(locustSteerToggle);locustSteerToggle.addEventListener('click',()=>{locustSteeringGizmosEnabled=!locustSteeringGizmosEnabled;if(monster?.userData){for(const k of ['emptySpaceDebugLine','blockedSpaceDebugLine','actualMoveDebugLine'])if(monster.userData[k])monster.userData[k].visible=locustSteeringGizmosEnabled}locustSteerToggle.textContent='STEERING GIZMOS: '+(locustSteeringGizmosEnabled?'ON':'OFF')});let locustSampleGizmosEnabled=false;const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyM'&&!e.repeat){locustFloorMasksVisible=!locustFloorMasksVisible;if(locustJoinedFloorMask){locustJoinedFloorMask.visible=true;locustJoinedFloorMask.material.visible=true;locustJoinedFloorMask.material.opacity=locustFloorMasksVisible?.88:0;locustJoinedFloorMask.material.color.set(0x00ff9d);locustJoinedFloorMask.material.needsUpdate=true;}console.log('COMBINED LOCUST FLOOR MASK:',locustFloorMasksVisible?'VISIBLE':'HIDDEN')};if(e.code==='KeyG'&&!e.repeat){locustSampleGizmosEnabled=!locustSampleGizmosEnabled;if(monster?.userData?.locustSampleGizmo)monster.userData.locustSampleGizmo.visible=locustSampleGizmosEnabled;console.log('Locust sample gizmos:',locustSampleGizmosEnabled?'ON':'OFF')}if(e.code==='KeyF'){flashlight.intensity=flashlight.intensity?0:5.2}if(e.code==='KeyV'&&!e.repeat){locustSteeringGizmosEnabled=!locustSteeringGizmosEnabled;if(monster?.userData){for(const k of ['emptySpaceDebugLine','blockedSpaceDebugLine','actualMoveDebugLine'])if(monster.userData[k])monster.userData[k].visible=locustSteeringGizmosEnabled}locustSteerToggle.textContent='STEERING GIZMOS: '+(locustSteeringGizmosEnabled?'ON':'OFF')}});addEventListener('keyup',e=>keys[e.code]=false);
 let yaw=0,pitch=0,locked=false,monsterSteerYaw=null,monsterStuckTime=0,monsterRecoveryYaw=null,monsterRecoveryUntil=0;const start=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();renderer.domElement.addEventListener('click',()=>{if(start.dataset.started==='yes'&&document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)start.style.display='none';else if(start.dataset.started!=='yes')start.style.display='grid'});start.dataset.started='yes';
