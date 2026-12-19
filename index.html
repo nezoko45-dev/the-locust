@@ -60,6 +60,8 @@ function locustBuildMaskTriangleCache(geo){
  const idx=geo.index,count=idx?idx.count:a.count,v=new THREE.Vector3();
  for(let i=0;i+2<count;i+=3){
   const tri=[];for(let k=0;k<3;k++){const vi=idx?idx.getX(i+k):i+k;tri.push(new THREE.Vector3().fromBufferAttribute(a,vi))}
+  const ab=tri[1].clone().sub(tri[0]),ac=tri[2].clone().sub(tri[0]),normalY=ab.z*ac.x-ab.x*ac.z;
+  if(normalY<.9)continue;
   const t={a:tri[0],b:tri[1],c:tri[2],minX:Math.min(tri[0].x,tri[1].x,tri[2].x),maxX:Math.max(tri[0].x,tri[1].x,tri[2].x),minZ:Math.min(tri[0].z,tri[1].z,tri[2].z),maxZ:Math.max(tri[0].z,tri[1].z,tri[2].z)};
   locustMaskTriangles.push(t);
   for(let x=Math.floor(t.minX/2);x<=Math.floor(t.maxX/2);x++)for(let z=Math.floor(t.minZ/2);z<=Math.floor(t.maxZ/2);z++){const key=x+','+z;let bin=locustMaskCells.get(key);if(!bin)locustMaskCells.set(key,bin=[]);bin.push(t)}
@@ -121,7 +123,7 @@ function buildChunk(cx,cz){
   else{const angle=Math.atan2(dy,dx),nx=-dy/len*r,ny=dx/len*r;hole.moveTo(ax+nx,ay+ny);hole.lineTo(bx+nx,by+ny);hole.absarc(bx,by,r,angle+Math.PI/2,angle-Math.PI/2,true);hole.lineTo(ax-nx,ay-ny);hole.absarc(ax,ay,r,angle-Math.PI/2,angle-3*Math.PI/2,true);hole.closePath();}
   floorShape.holes.push(hole);
  }
- const floorMask=new THREE.Mesh(new THREE.ShapeGeometry(floorShape),new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));floorMask.rotation.x=-Math.PI/2;floorMask.position.set(0,-.065,0);Object.assign(floorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});floorMask.frustumCulled=false;g.add(floorMask);g.userData.floorMask=floorMask;
+ const floorMask=new THREE.Mesh(new THREE.ExtrudeGeometry(floorShape,{depth:0.0508,bevelEnabled:false,curveSegments:8}),new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));floorMask.rotation.x=-Math.PI/2;floorMask.position.set(0,-.1158,0);Object.assign(floorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});floorMask.frustumCulled=false;g.add(floorMask);g.userData.floorMask=floorMask;
  chunks.set(key,g);worldObstacles.push(...g.userData.colliders);locustRebuildJoinedFloorMask();
 }
 function updateChunks(){
@@ -175,6 +177,7 @@ function locustBuildMaskIndex(){
  const count=ix?ix.count:a.count;
  for(let i=0;i+2<count;i+=3){
   v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
+  const ab=v1.clone().sub(v0),ac=v2.clone().sub(v0),normalY=ab.z*ac.x-ab.x*ac.z;if(normalY<.9)continue;
   const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.min(4,Math.max(1,Math.ceil(edge/1.1)));
   for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const q=u/n,w=v/n,d=1-q-w;add(v0.x*d+v1.x*q+v2.x*w,v0.y*d+v1.y*q+v2.y*w,v0.z*d+v1.z*q+v2.z*w);}
  }
