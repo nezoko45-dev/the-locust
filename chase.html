@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Locust — New Chase Page</title><style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e4eee2;font-family:Arial}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:22px;letter-spacing:.2em;font-weight:bold;text-shadow:0 2px 8px #000}#status{position:absolute;right:22px;top:22px;font-size:11px;letter-spacing:.14em;text-shadow:0 2px 8px #000}#hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.1em;white-space:nowrap;text-shadow:0 2px 8px #000}#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:white}#start{position:fixed;inset:0;z-index:4;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#17231b,#020403 75%)}#panel{padding:30px}h1{font:normal clamp(38px,8vw,68px) Georgia;letter-spacing:.2em;margin:0 0 12px}p{font:13px/1.8 Arial;color:#aebcae}button{padding:13px 28px;margin:16px;background:#14251a;border:1px solid #9eb59c;color:white;letter-spacing:.16em;cursor:pointer}</style></head><body>
-<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with ray-based corridor steering.<br>The Locust uses nearby obstacle rays to stay centered while hunting.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
+<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with midpoint corridor steering.<br>The Locust uses nearby obstacle midpoint steering to stay centered while hunting.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -22,34 +22,49 @@ function streamForestAround(x,z){const cx=Math.floor(x/CHUNK_SIZE),cz=Math.floor
  return true;
 }
 
-/* Local obstacle grid + ray-based corridor steering. No blue mask or mesh graph. */
+/* Local obstacle grid + nearest-pair midpoint steering. No rays, mask, or pathfinding. */
 const RAY_CELL=8,obstacleBuckets=new Map();
 function obstacleKey(x,z){return Math.floor(x/RAY_CELL)+','+Math.floor(z/RAY_CELL)}
 function addObstacle(o){const k=obstacleKey(o.x,o.z);if(!obstacleBuckets.has(k))obstacleBuckets.set(k,new Set());obstacleBuckets.get(k).add(o)}
 function removeObstacle(o){const k=obstacleKey(o.x,o.z),set=obstacleBuckets.get(k);if(set){set.delete(o);if(!set.size)obstacleBuckets.delete(k)}}
 function nearbyObstacles(x,z,r){const out=[],x0=Math.floor((x-r)/RAY_CELL),x1=Math.floor((x+r)/RAY_CELL),z0=Math.floor((z-r)/RAY_CELL),z1=Math.floor((z+r)/RAY_CELL),rr=r*r;for(let ix=x0;ix<=x1;ix++)for(let iz=z0;iz<=z1;iz++)for(const o of obstacleBuckets.get(ix+','+iz)||[]){const dx=o.x-x,dz=o.z-z;if(dx*dx+dz*dz<rr)out.push(o)}return out}
-function rayCircleDistance(ox,oz,dx,dz,o,maxDist){const rx=o.x-ox,rz=o.z-oz,t=rx*dx+rz*dz,perp2=rx*rx+rz*rz-t*t,rr=o.r+.72;if(perp2>rr*rr||t<-.25)return maxDist;const hit=t-Math.sqrt(Math.max(0,rr*rr-perp2));return hit>=0?Math.min(maxDist,hit):maxDist}
-function rayNavigate(dt){
+function midpointNavigate(dt){
  if(!monster||dead)return;
  const p=monster.position,dx=player.x-p.x,dz=player.z-p.z,dist=Math.hypot(dx,dz);if(dist<.001)return;
- const desired=Math.atan2(dx,dz),near=nearbyObstacles(p.x,p.z,11),RANGE=9;
- let bestAngle=desired,bestScore=-Infinity,bestClear=0;
- for(let i=-7;i<=7;i++){
-  const angle=desired+i*(Math.PI/24),rx=Math.sin(angle),rz=Math.cos(angle);
-  let clearDist=RANGE;
-  for(const o of near)clearDist=Math.min(clearDist,rayCircleDistance(p.x,p.z,rx,rz,o,RANGE));
-  const la=angle-Math.PI/2,ra=angle+Math.PI/2,lx=Math.sin(la),lz=Math.cos(la),qx=Math.sin(ra),qz=Math.cos(ra);
-  let left=RANGE,right=RANGE;
-  for(const o of near){left=Math.min(left,rayCircleDistance(p.x,p.z,lx,lz,o,RANGE));right=Math.min(right,rayCircleDistance(p.x,p.z,qx,qz,o,RANGE))}
-  const alignment=Math.cos(angle-desired),centerBias=1-Math.min(1,Math.abs(left-right)/RANGE);
-  const score=alignment*2.1+clearDist*.24+centerBias*.32-Math.abs(i)*.018;
-  if(score>bestScore){bestScore=score;bestAngle=angle;bestClear=clearDist}
+ const fx=dx/dist,fz=dz/dist,lx=-fz,lz=fx,near=nearbyObstacles(p.x,p.z,12);
+ let left=null,right=null,leftScore=Infinity,rightScore=Infinity;
+ for(const o of near){
+  const ox=o.x-p.x,oz=o.z-p.z,forward=ox*fx+oz*fz,lateral=ox*lx+oz*lz;
+  if(forward < -1.5)continue;
+  const surface=Math.max(.05,Math.hypot(ox,oz)-o.r-.62);
+  const score=surface+Math.max(0,forward)*.025;
+  if(lateral<-.12&&score<leftScore){leftScore=score;left=o}
+  else if(lateral>.12&&score<rightScore){rightScore=score;right=o}
  }
- const moveDist=Math.min(7*dt,Math.max(.015,bestClear-.18)),vx=Math.sin(bestAngle),vz=Math.cos(bestAngle),nx=p.x+vx*moveDist,nz=p.z+vz*moveDist;
+ let steerX=fx,steerZ=fz,midBias=0;
+ if(left&&right){
+  const pointOn=(o)=>{const ox=p.x-o.x,oz=p.z-o.z,l=Math.hypot(ox,oz)||1,r=o.r+.62;return {x:o.x+ox/l*r,z:o.z+oz/l*r}};
+  const a=pointOn(left),b=pointOn(right),mx=(a.x+b.x)*.5,mz=(a.z+b.z)*.5;
+  const lateralError=(mx-p.x)*lx+(mz-p.z)*lz;
+  const strength=Math.min(1,Math.abs(lateralError)/2.2);
+  steerX=fx+lx*CLAMP(lateralError*.72,-1.15,1.15);
+  steerZ=fz+lz*CLAMP(lateralError*.72,-1.15,1.15);
+  midBias=strength;
+ }else if(left||right){
+  const o=left||right,ox=o.x-p.x,oz=o.z-p.z,l=Math.hypot(ox,oz)||1;
+  const clearance=l-o.r-.62,away=left?1:-1;
+  const correction=CLAMP((2.1-clearance)*.42,0,.85)*away;
+  steerX=fx+lx*correction;steerZ=fz+lz*correction;
+ }
+ const sl=Math.hypot(steerX,steerZ)||1;steerX/=sl;steerZ/=sl;
+ const moveDist=7*dt,nx=p.x+steerX*moveDist,nz=p.z+steerZ*moveDist;
  if(clear(nx,nz,.48,p.x,p.z))p.set(nx,0,nz);
- else{const side=bestAngle-desired>=0?-1:1,alt=desired+side*Math.PI/2,ax=p.x+Math.sin(alt)*moveDist*.65,az=p.z+Math.cos(alt)*moveDist*.65;if(clear(ax,az,.48,p.x,p.z))p.set(ax,0,az)}
- const h=Math.atan2(vx,vz),turn=Math.atan2(Math.sin(h-monster.rotation.y),Math.cos(h-monster.rotation.y));monster.rotation.y+=turn*Math.min(1,dt*9);
- anim('run');document.getElementById('status').textContent='RAY CORRIDOR NAV · '+near.length+' NEARBY OBSTACLES';
+ else{
+  const sx=p.x+fx*moveDist*.35,sz=p.z+fz*moveDist*.35;
+  if(clear(sx,sz,.48,p.x,p.z))p.set(sx,0,sz);
+ }
+ const h=Math.atan2(steerX,steerZ),turn=Math.atan2(Math.sin(h-monster.rotation.y),Math.cos(h-monster.rotation.y));monster.rotation.y+=turn*Math.min(1,dt*9);
+ anim('run');document.getElementById('status').textContent='MIDPOINT STEERING · '+near.length+' NEARBY OBJECTS';
  if(Math.hypot(player.x-p.x,player.z-p.z)<1.5)caught();
 }
 streamForestAround(0,0);
@@ -64,7 +79,7 @@ new GLTFLoader().load('./the_locust_with_light.glb',g=>{monster=new THREE.Group(
 function caught(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.5;anim('attack');document.getElementById('status').textContent='THE LOCUST CAUGHT YOU'}
 function respawn(){dead=false;const a=Math.random()*Math.PI*2,d=50+Math.random()*35;player.set(monster.position.x+Math.cos(a)*d,1.7,monster.position.z+Math.sin(a)*d);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;spawn();anim('run')}
 const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3();
-function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);floor.position.set(player.x,-.12,player.z);streamForestAround(player.x,player.z);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);rayNavigate(dt);renderer.render(scene,camera)}
+function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);floor.position.set(player.x,-.12,player.z);streamForestAround(player.x,player.z);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);midpointNavigate(dt);renderer.render(scene,camera)}
 addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat){floorMaskVisible=!floorMaskVisible;if(floorMaskMesh)floorMaskMesh.visible=floorMaskVisible;document.getElementById('status').textContent=floorMaskVisible?'BLUE FLOOR MASK: ON':'BLUE FLOOR MASK: OFF'}});
 frame();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
