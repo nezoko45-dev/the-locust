@@ -119,10 +119,15 @@ function chase(dt){
  let tx=player.x,tz=player.z;
  if(!maskWalkable(tx,tz)){const p=nearestMaskPoint(tx,tz,8);if(p){tx=p.x;tz=p.z}}
  const ox=monster.position.x,oz=monster.position.z;
- const currentId=navTriangleAt(ox,oz);
- if(currentId<0)return;
- const targetId=navTriangleAt(tx,tz);
- if(targetId<0)return;
+ let currentId=navTriangleAt(ox,oz);
+ if(currentId<0)currentId=navNearestTriangle(ox,oz);
+ let targetId=navTriangleAt(tx,tz);
+ if(targetId<0)targetId=navNearestTriangle(tx,tz);
+ if(currentId<0||targetId<0||!maskNavNodes[currentId]||!maskNavNodes[targetId]){
+  document.getElementById('status').textContent='MESH NAV: NO TRIANGLES FOUND';
+  return;
+ }
+ document.getElementById('status').textContent='MESH NAV: '+maskNavNodes.length+' TRIANGLES · FOLLOWING';
  if(currentId===targetId){
   locustPreviousTriangle=-1;locustNextTriangle=-1;
  }else if(locustNextTriangle<0||!maskNavNodes[currentId].edges.includes(locustNextTriangle)||locustNextTriangle===currentId){
