@@ -95,34 +95,23 @@ function locustFindNearestMaskPoint(x,z){
  return best;
 }
 function locustRebuildJoinedFloorMask(){
- const keys=[...chunks.keys()],remaining=new Set(keys),components=[];
- while(remaining.size){
-  const first=remaining.values().next().value,[sx,sz]=first.split(',').map(Number),queue=[[sx,sz]],component=[];remaining.delete(first);
-  for(let qi=0;qi<queue.length;qi++){
-   const [x,z]=queue[qi];component.push([x,z]);
-   for(const [nx,nz] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){const k=nx+','+nz;if(remaining.delete(k))queue.push([nx,nz]);}
-  }
-  components.push(component);
- }
- const shapes=[];
- for(const component of components){
-  const xs=component.map(p=>p[0]),zs=component.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs),shape=new THREE.Shape();
-  shape.moveTo(minX*CHUNK,-minZ*CHUNK);shape.lineTo((maxX+1)*CHUNK,-minZ*CHUNK);shape.lineTo((maxX+1)*CHUNK,-(maxZ+1)*CHUNK);shape.lineTo(minX*CHUNK,-(maxZ+1)*CHUNK);shape.closePath();
-  const loaded=new Set(component.map(([x,z])=>x+','+z));
-  for(let x=minX;x<=maxX;x++)for(let z=minZ;z<=maxZ;z++)if(!loaded.has(x+','+z)){
-   const x0=x*CHUNK,x1=x0+CHUNK,y0=-z*CHUNK,y1=-(z+1)*CHUNK,hole=new THREE.Path();
-   hole.moveTo(x0,y0);hole.lineTo(x0,y1);hole.lineTo(x1,y1);hole.lineTo(x1,y0);hole.closePath();shape.holes.push(hole);
-  }
-  for(const [cx,cz] of component)for(const o of chunks.get(cx+','+cz).userData.colliders){
-   const ax=o.ax,ay=-o.az,bx=o.bx,by=-o.bz,r=o.r+.47,dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
+ const merged=[],v=new THREE.Vector3();
+ for(const [key,g] of chunks){
+  const [cx,cz]=key.split(',').map(Number),shape=new THREE.Shape();
+  shape.moveTo(0,0);shape.lineTo(CHUNK,0);shape.lineTo(CHUNK,-CHUNK);shape.lineTo(0,-CHUNK);shape.closePath();
+  for(const o of g.userData.colliders){
+   const ax=o.ax-cx*CHUNK,ay=-(o.az-cz*CHUNK),bx=o.bx-cx*CHUNK,by=-(o.bz-cz*CHUNK),r=o.r+.47,dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
    if(len<1e-5)hole.absarc(ax,ay,r,0,Math.PI*2,true);
    else{const angle=Math.atan2(dy,dx),nx=-dy/len*r,ny=dx/len*r;hole.moveTo(ax+nx,ay+ny);hole.lineTo(bx+nx,by+ny);hole.absarc(bx,by,r,angle+Math.PI/2,angle-Math.PI/2,true);hole.lineTo(ax-nx,ay-ny);hole.absarc(ax,ay,r,angle-Math.PI/2,angle-3*Math.PI/2,true);hole.closePath();}
    shape.holes.push(hole);
   }
-  shapes.push(shape);
+  const part=new THREE.ExtrudeGeometry(shape,{depth:0.0508,bevelEnabled:false,curveSegments:5});
+  const a=part.attributes.position,idx=part.index,count=idx?idx.count:a.count;
+  for(let i=0;i<count;i++){const vi=idx?idx.getX(i):i;v.fromBufferAttribute(a,vi);merged.push(v.x+cx*CHUNK,v.y,v.z-cz*CHUNK);}
+  part.dispose();
  }
  let geo=null;
- if(shapes.length){geo=new THREE.ExtrudeGeometry(shapes,{depth:0.0508,bevelEnabled:false,curveSegments:8});geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();}
+ if(merged.length){geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(merged,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();}
  if(!geo){if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere();}locustGeneratedMaskIndex=null;locustBuildMaskTriangleCache(null);return;}
  if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x00ff9d,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.88:0,depthWrite:false,depthTest:true}));locustJoinedFloorMask.name='Locust_Global_Continuous_Solid_Floor_Mask';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,globalGenerated:true,thickness:0.0508});locustJoinedFloorMask.frustumCulled=false;locustJoinedFloorMask.rotation.x=-Math.PI/2;locustJoinedFloorMask.position.y=-.1158;scene.add(locustJoinedFloorMask);}
  else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo;}
