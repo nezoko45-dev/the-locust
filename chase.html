@@ -47,13 +47,13 @@ function midpointNavigate(dt){
   const a=pointOn(left),b=pointOn(right),mx=(a.x+b.x)*.5,mz=(a.z+b.z)*.5;
   const lateralError=(mx-p.x)*lx+(mz-p.z)*lz;
   const strength=Math.min(1,Math.abs(lateralError)/2.2);
-  steerX=fx+lx*CLAMP(lateralError*.72,-1.15,1.15);
-  steerZ=fz+lz*CLAMP(lateralError*.72,-1.15,1.15);
+  steerX=fx+lx*Math.max(-1.15,Math.min(1.15,lateralError*.72));
+  steerZ=fz+lz*Math.max(-1.15,Math.min(1.15,lateralError*.72));
   midBias=strength;
  }else if(left||right){
   const o=left||right,ox=o.x-p.x,oz=o.z-p.z,l=Math.hypot(ox,oz)||1;
   const clearance=l-o.r-.62,away=left?1:-1;
-  const correction=CLAMP((2.1-clearance)*.42,0,.85)*away;
+  const correction=Math.max(0,Math.min(.85,(2.1-clearance)*.42))*away;
   steerX=fx+lx*correction;steerZ=fz+lz*correction;
  }
  const sl=Math.hypot(steerX,steerZ)||1;steerX/=sl;steerZ/=sl;
