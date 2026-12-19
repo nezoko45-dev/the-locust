@@ -173,28 +173,32 @@ function updateLocustSteeringDebug(actor,emptyYaw,actualYaw,obstacles){
 let locustFloorMasksVisible=false;
 let locustGeneratedMaskIndex=null;
 function locustBuildMaskIndex(){
- const mesh=locustJoinedFloorMask;if(!mesh?.geometry?.attributes?.position)return null;
- mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;
- const stamp=[g.id,a.count,a.version,ix?.count||0,ix?.version||0].join(':');
- if(locustGeneratedMaskIndex?.mesh===mesh&&locustGeneratedMaskIndex.stamp===stamp)return locustGeneratedMaskIndex;
- // Generate bounded samples directly on the real mask triangles, then build a
- // balanced 2D k-d tree solely to accelerate lookups (not a navigation grid).
+ // Accept every currently loaded chunk mask, not only the joined display mesh.
+ const meshes=[...chunks.values()].map(g=>g.userData.floorMask).filter(m=>m?.geometry?.attributes?.position);
+ if(!meshes.length)return null;
+ const stamps=[];
+ for(const mesh of meshes){mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;stamps.push([g.id,a.count,a.version,ix?.count||0,ix?.version||0,mesh.matrixWorld.version].join(':'));}
+ const stamp=stamps.join('|');
+ if(locustGeneratedMaskIndex?.meshes.length===meshes.length&&locustGeneratedMaskIndex.stamp===stamp)return locustGeneratedMaskIndex;
+ // Samples are actual points interpolated on each individual chunk-mask triangle.
  const points=[],seen=new Set(),v0=new THREE.Vector3(),v1=new THREE.Vector3(),v2=new THREE.Vector3();
  const add=(x,y,z)=>{const key=Math.round(x*1000)+','+Math.round(y*1000)+','+Math.round(z*1000);if(seen.has(key))return;seen.add(key);points.push({x,y,z});};
- const count=ix?ix.count:a.count;
- for(let i=0;i+2<count;i+=3){
-  v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);
-  v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);
-  v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
-  const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.min(4,Math.max(1,Math.ceil(edge/1.1)));
-  for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const q=u/n,w=v/n,d=1-q-w;add(v0.x*d+v1.x*q+v2.x*w,v0.y*d+v1.y*q+v2.y*w,v0.z*d+v1.z*q+v2.z*w);}
+ for(const mesh of meshes){
+  const g=mesh.geometry,a=g.attributes.position,ix=g.index,count=ix?ix.count:a.count;
+  for(let i=0;i+2<count;i+=3){
+   v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);
+   v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);
+   v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
+   const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.min(4,Math.max(1,Math.ceil(edge/1.1)));
+   for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const q=u/n,w=v/n,d=1-q-w;add(v0.x*d+v1.x*q+v2.x*w,v0.y*d+v1.y*q+v2.y*w,v0.z*d+v1.z*q+v2.z*w);}
+  }
  }
  const build=(items,depth=0)=>{
   if(!items.length)return null;const axis=depth&1?'z':'x',mid=items.length>>1;
   items.sort((p,q)=>p[axis]-q[axis]);return {point:items[mid],axis,left:build(items.slice(0,mid),depth+1),right:build(items.slice(mid+1),depth+1)};
  };
  const tree=build(points.slice());
- return locustGeneratedMaskIndex={mesh,stamp,points,tree};
+ return locustGeneratedMaskIndex={meshes,stamp,points,tree};
 }
 function locustMaskPointAt(x,z,level=0,maxDistance=.9){
  const index=locustBuildMaskIndex();if(!index?.tree)return null;
