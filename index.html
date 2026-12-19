@@ -47,7 +47,7 @@ const trunkMat=new THREE.MeshStandardMaterial({color:0x29251d,roughness:1});
 const branchMat=new THREE.MeshStandardMaterial({color:0x201f19,roughness:1});
 const leafMat=new THREE.MeshStandardMaterial({color:0x101b14,roughness:1});
 const world=new THREE.Group();scene.add(world);
-const chunks=new Map(),worldObstacles=[],CHUNK=42,KEEP=1;let locustMaskTriangles=[],locustMaskCells=new Map();
+const worldObstacles=[];world.userData.colliders=worldObstacles;let locustMaskTriangles=[],locustMaskCells=new Map();
 function seeded(n){let x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
 function beam(a,b,r,mat,parent){const d=new THREE.Vector3().subVectors(b,a),m=new THREE.Mesh(new THREE.CylinderGeometry(r*.72,r,d.length(),5),mat);m.userData.navObstacle=true;m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());m.castShadow=true;parent.add(m);const off=parent.position;parent.userData.colliders.push({ax:a.x+off.x,az:a.z+off.z,bx:b.x+off.x,bz:b.z+off.z,r:r+.16,yMin:Math.min(a.y,b.y)-r,yMax:Math.max(a.y,b.y)+r});return m}
 function makeTree(parent,x,z,seed){const h=7+seeded(seed)*11,r=.32+seeded(seed+1)*.38;const trunk=new THREE.Mesh(new THREE.CylinderGeometry(r*.42,r,h,7),trunkMat);trunk.userData.navObstacle=true;trunk.position.set(x,h/2,z);trunk.castShadow=true;parent.add(trunk);const off=parent.position;parent.userData.colliders.push({ax:x+off.x,az:z+off.z,bx:x+off.x,bz:z+off.z,r:r+.16,yMin:0,yMax:h});
@@ -92,51 +92,34 @@ function locustFindNearestMaskPoint(x,z){
  }
  return best;
 }
-function locustMergeChunkFloorGeometry(meshes){
- const positions=[];const v=new THREE.Vector3();
- for(const mesh of meshes){if(!mesh?.geometry?.attributes?.position)continue;mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,idx=g.index;
-  const count=idx?idx.count:a.count;for(let i=0;i+2<count;i+=3){for(let k=0;k<3;k++){const vi=idx?idx.getX(i+k):i+k;v.fromBufferAttribute(a,vi).applyMatrix4(mesh.matrixWorld);positions.push(v.x,v.y,v.z)}}
- }
- if(!positions.length)return null;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
-}
-function locustRebuildJoinedFloorMask(){
- const sourceMasks=[...chunks.values()].map(g=>g.userData.floorMask).filter(Boolean);
- const geo=locustMergeChunkFloorGeometry(sourceMasks);
- // Keep chunk masks only as geometry inputs; the joined plane is the sole
- // rendered/raycastable surface, eliminating stacked duplicate floor faces.
- for(const source of sourceMasks){source.visible=false;source.userData.joinedIntoSingleMask=true}
- if(!geo){
-  if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere()}
-  return;
- }
- if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x00ff9d,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.88:0,depthWrite:false,depthTest:true}));locustJoinedFloorMask.name='Locust_SingleGroundPlane_WithCutouts';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});locustJoinedFloorMask.frustumCulled=false;scene.add(locustJoinedFloorMask)}else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo}
- locustJoinedFloorMask.updateMatrixWorld(true);locustBuildMaskTriangleCache(geo);
-}
-
-function buildChunk(cx,cz){const key=cx+','+cz;if(chunks.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);g.userData.colliders=[];world.add(g);const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.receiveShadow=true;g.add(floor);
-for(let i=0;i<10;i++){const seed=(cx*73856093+cz*19349663+i*83492791)>>>0;let x=seeded(seed)*CHUNK,z=seeded(seed+9)*CHUNK;if(Math.hypot(cx*CHUNK+x,cz*CHUNK+z)<8)continue;makeTree(g,x,z,seed)}
-// scattered fallen limbs
-for(let i=0;i<2;i++){const seed=(cx*9137+cz*7919+i*1777)>>>0;const x=seeded(seed)*CHUNK,z=seeded(seed+2)*CHUNK,a=new THREE.Vector3(x,.35,z),b=new THREE.Vector3(x+(seeded(seed+3)-.5)*8,.2,z+(seeded(seed+4)-.5)*8);beam(a,b,.17,branchMat,g)}
-// Build an invisible physical floor mask: tree/branch footprints are literal holes.
- const floorShape=new THREE.Shape();floorShape.moveTo(0,0);floorShape.lineTo(CHUNK,0);floorShape.lineTo(CHUNK,-CHUNK);floorShape.lineTo(0,-CHUNK);floorShape.closePath();
- for(const o of g.userData.colliders){
-  const ax=o.ax-cx*CHUNK,ay=-(o.az-cz*CHUNK),bx=o.bx-cx*CHUNK,by=-(o.bz-cz*CHUNK),r=o.r+.47;
-  const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
-  if(len<1e-5){hole.absarc(ax,ay,r,0,Math.PI*2,true)}
-  else{
-   const angle=Math.atan2(dy,dx),nx=-dy/len*r,ny=dx/len*r;
-   // Capsule-shaped hole follows the entire branch collider, including both ends.
-   hole.moveTo(ax+nx,ay+ny);hole.lineTo(bx+nx,by+ny);
-   hole.absarc(bx,by,r,angle+Math.PI/2,angle-Math.PI/2,true);
-   hole.lineTo(ax-nx,ay-ny);
-   hole.absarc(ax,ay,r,angle-Math.PI/2,angle-3*Math.PI/2,true);
-   hole.closePath();
+function buildForest(){
+ // One static forest group and one continuous ground mesh with obstacle cutouts.
+ const CELL=42,HALF=168,shape=new THREE.Shape();
+ shape.moveTo(-HALF,-HALF);shape.lineTo(HALF,-HALF);shape.lineTo(HALF,HALF);shape.lineTo(-HALF,HALF);shape.closePath();
+ for(let cx=-3;cx<3;cx++)for(let cz=-3;cz<3;cz++){
+  const seedBase=(cx*73856093+cz*19349663)>>>0;
+  for(let i=0;i<10;i++){
+   const seed=(seedBase+i*83492791)>>>0,x=cx*CELL+seeded(seed)*CELL,z=cz*CELL+seeded(seed+9)*CELL;
+   if(Math.hypot(x,z)<8)continue;makeTree(world,x,z,seed);
   }
-  floorShape.holes.push(hole);
+  for(let i=0;i<2;i++){
+   const seed=(cx*9137+cz*7919+i*1777)>>>0,x=cx*CELL+seeded(seed)*CELL,z=cz*CELL+seeded(seed+2)*CELL;
+   beam(new THREE.Vector3(x,.35,z),new THREE.Vector3(x+(seeded(seed+3)-.5)*8,.2,z+(seeded(seed+4)-.5)*8),.17,branchMat,world);
+  }
  }
- const floorMask=new THREE.Mesh(new THREE.ShapeGeometry(floorShape),new THREE.MeshBasicMaterial({color:0x55e6ff,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false}));floorMask.rotation.x=-Math.PI/2;floorMask.position.set(0,-.065,0);floorMask.userData.navigationFloorMask=true;floorMask.userData.navigationOnly=true;floorMask.userData.noCollision=true;floorMask.userData.raycastOnly=true;floorMask.frustumCulled=false;g.add(floorMask);g.userData.floorMask=floorMask;
- chunks.set(key,g);worldObstacles.push(...g.userData.colliders);locustRebuildJoinedFloorMask()}
-function updateChunks(){const centers=[{x:Math.floor(camera.position.x/CHUNK),z:Math.floor(camera.position.z/CHUNK)}];if(monster&&spawned)centers.push({x:Math.floor(monster.position.x/CHUNK),z:Math.floor(monster.position.z/CHUNK)});for(const c of centers)for(let x=c.x-KEEP;x<=c.x+KEEP;x++)for(let z=c.z-KEEP;z<=c.z+KEEP;z++)buildChunk(x,z);for(const [k,g] of chunks){const [x,z]=k.split(',').map(Number);if(!centers.some(c=>Math.abs(x-c.x)<=KEEP+1&&Math.abs(z-c.z)<=KEEP+1)){world.remove(g);for(const o of g.userData.colliders){const i=worldObstacles.indexOf(o);if(i>=0)worldObstacles.splice(i,1)}chunks.delete(k);locustRebuildJoinedFloorMask()}}}
+ // Every trunk and fallen-branch collider is represented as a literal mask cutout.
+ for(const o of worldObstacles){
+  const ax=o.ax,ay=-o.az,bx=o.bx,by=-o.bz,r=o.r+.47,dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
+  if(len<1e-5)hole.absarc(ax,ay,r,0,Math.PI*2,true);
+  else{const angle=Math.atan2(dy,dx),nx=-dy/len*r,ny=dx/len*r;hole.moveTo(ax+nx,ay+ny);hole.lineTo(bx+nx,by+ny);hole.absarc(bx,by,r,angle+Math.PI/2,angle-Math.PI/2,true);hole.lineTo(ax-nx,ay-ny);hole.absarc(ax,ay,r,angle-Math.PI/2,angle-3*Math.PI/2,true);hole.closePath();}
+  shape.holes.push(hole);
+ }
+ const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);geo.translate(0,-.065,0);geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
+ locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x00ff9d,side:THREE.DoubleSide,transparent:true,opacity:0,depthWrite:false,depthTest:true}));
+ locustJoinedFloorMask.name='Locust_ContinuousGroundPlane_WithCutouts';
+ Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,raycastOnly:true});
+ locustJoinedFloorMask.frustumCulled=false;scene.add(locustJoinedFloorMask);locustBuildMaskTriangleCache(geo);
+}
 let locustSteeringGizmosEnabled=false;const locustSteerToggle=document.createElement('button');locustSteerToggle.id='steeringGizmoToggle';locustSteerToggle.textContent='STEERING GIZMOS: OFF';locustSteerToggle.style.cssText='position:fixed;right:16px;top:16px;z-index:20;pointer-events:auto;padding:10px 14px;background:#102018;border:2px solid #8de8bd;color:#d9ffeb;border-radius:7px;font:700 12px system-ui;letter-spacing:.06em;cursor:pointer';document.body.appendChild(locustSteerToggle);locustSteerToggle.addEventListener('click',()=>{locustSteeringGizmosEnabled=!locustSteeringGizmosEnabled;if(monster?.userData){for(const k of ['emptySpaceDebugLine','blockedSpaceDebugLine','actualMoveDebugLine'])if(monster.userData[k])monster.userData[k].visible=locustSteeringGizmosEnabled}locustSteerToggle.textContent='STEERING GIZMOS: '+(locustSteeringGizmosEnabled?'ON':'OFF')});let locustSampleGizmosEnabled=false;const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyM'&&!e.repeat){locustFloorMasksVisible=!locustFloorMasksVisible;if(locustJoinedFloorMask){locustJoinedFloorMask.visible=true;locustJoinedFloorMask.material.visible=true;locustJoinedFloorMask.material.opacity=locustFloorMasksVisible?.88:0;locustJoinedFloorMask.material.color.set(0x00ff9d);locustJoinedFloorMask.material.needsUpdate=true;}console.log('COMBINED LOCUST FLOOR MASK:',locustFloorMasksVisible?'VISIBLE':'HIDDEN')};if(e.code==='KeyG'&&!e.repeat){locustSampleGizmosEnabled=!locustSampleGizmosEnabled;if(monster?.userData?.locustSampleGizmo)monster.userData.locustSampleGizmo.visible=locustSampleGizmosEnabled;console.log('Locust sample gizmos:',locustSampleGizmosEnabled?'ON':'OFF')}if(e.code==='KeyF'){flashlight.intensity=flashlight.intensity?0:5.2}if(e.code==='KeyV'&&!e.repeat){locustSteeringGizmosEnabled=!locustSteeringGizmosEnabled;if(monster?.userData){for(const k of ['emptySpaceDebugLine','blockedSpaceDebugLine','actualMoveDebugLine'])if(monster.userData[k])monster.userData[k].visible=locustSteeringGizmosEnabled}locustSteerToggle.textContent='STEERING GIZMOS: '+(locustSteeringGizmosEnabled?'ON':'OFF')}});addEventListener('keyup',e=>keys[e.code]=false);
 let yaw=0,pitch=0,locked=false,monsterSteerYaw=null,monsterStuckTime=0,monsterRecoveryYaw=null,monsterRecoveryUntil=0;const start=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();renderer.domElement.addEventListener('click',()=>{if(start.dataset.started==='yes'&&document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)start.style.display='none';else if(start.dataset.started!=='yes')start.style.display='grid'});start.dataset.started='yes';
 document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0018;pitch=THREE.MathUtils.clamp(pitch,-1.25,1.25)});
@@ -147,7 +130,7 @@ function spawnMonster(){if(!monster)return;let found=false;for(let i=0;i<36;i++)
 function respawnPlayer(){playerDead=false;monsterStuckTime=0;monsterSteerYaw=null;monsterRecoveryYaw=null;monsterRecoveryUntil=0;const angle=Math.random()*Math.PI*2,range=48+Math.random()*38;player.set(monster.position.x+Math.cos(angle)*range,1.7,monster.position.z+Math.sin(angle)*range);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;monster.position.set(player.x+(Math.random()-.5)*70,0,player.z-55);monster.rotation.y=Math.atan2(player.x-monster.position.x,player.z-monster.position.z);monsterState='charge';document.getElementById('status').style.color='#b7c3b1';document.getElementById('status').textContent='YOU ARE NOT ALONE';playAnim('run');}
 function killPlayer(){if(playerDead)return;playerDead=true;respawnAt=clock.elapsedTime+2.8;playAnim('attack');document.getElementById('status').textContent='THE LOCUST CAUGHT YOU';document.getElementById('status').style.color='#e27c6d';}
 function pointSegmentDistanceSq(px,pz,o){const dx=o.bx-o.ax,dz=o.bz-o.az,len=dx*dx+dz*dz;const t=len>1e-8?THREE.MathUtils.clamp(((px-o.ax)*dx+(pz-o.az)*dz)/len,0,1):0;const x=o.ax+dx*t,z=o.az+dz*t;return (px-x)*(px-x)+(pz-z)*(pz-z)}
-function nearbyObstacles(x,z,range){const out=[],minX=Math.floor((x-range)/CHUNK),maxX=Math.floor((x+range)/CHUNK),minZ=Math.floor((z-range)/CHUNK),maxZ=Math.floor((z+range)/CHUNK);for(let cx=minX;cx<=maxX;cx++)for(let cz=minZ;cz<=maxZ;cz++){const g=chunks.get(cx+','+cz);if(g)out.push(...g.userData.colliders)}return out}
+function nearbyObstacles(x,z,range){const r2=range*range;return worldObstacles.filter(o=>{const px=THREE.MathUtils.clamp(x,Math.min(o.ax,o.bx),Math.max(o.ax,o.bx)),pz=THREE.MathUtils.clamp(z,Math.min(o.az,o.bz),Math.max(o.az,o.bz));return (px-x)*(px-x)+(pz-z)*(pz-z)<=r2})}
 function bodyClear(x,z,radius,bodyHeight,fromX=x,fromZ=z){const midX=(x+fromX)*.5,midZ=(z+fromZ)*.5,reach=Math.hypot(x-fromX,z-fromZ)*.5+radius+2,near=nearbyObstacles(midX,midZ,reach),travel=Math.hypot(x-fromX,z-fromZ),steps=Math.max(1,Math.ceil(travel/.35));for(let i=0;i<=steps;i++){const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t;for(const o of near){if(o.yMin>bodyHeight||o.yMax<.05)continue;const r=radius+o.r;if(pointSegmentDistanceSq(px,pz,o)<r*r)return false}}return true}
 function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
  const midX=(x+fromX)*.5,midZ=(z+fromZ)*.5,reach=Math.hypot(x-fromX,z-fromZ)*.5+radius+2,near=nearbyObstacles(midX,midZ,reach),travel=Math.hypot(x-fromX,z-fromZ),steps=Math.max(1,Math.ceil(travel/.2));
@@ -173,32 +156,20 @@ function updateLocustSteeringDebug(actor,emptyYaw,actualYaw,obstacles){
 let locustFloorMasksVisible=false;
 let locustGeneratedMaskIndex=null;
 function locustBuildMaskIndex(){
- // Accept every currently loaded chunk mask, not only the joined display mesh.
- const meshes=[...chunks.values()].map(g=>g.userData.floorMask).filter(m=>m?.geometry?.attributes?.position);
- if(!meshes.length)return null;
- const stamps=[];
- for(const mesh of meshes){mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;stamps.push([g.id,a.count,a.version,ix?.count||0,ix?.version||0,mesh.matrixWorld.version].join(':'));}
- const stamp=stamps.join('|');
- if(locustGeneratedMaskIndex?.meshes.length===meshes.length&&locustGeneratedMaskIndex.stamp===stamp)return locustGeneratedMaskIndex;
- // Samples are actual points interpolated on each individual chunk-mask triangle.
+ const mesh=locustJoinedFloorMask;if(!mesh?.geometry?.attributes?.position)return null;
+ mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;
+ const stamp=[mesh.id,g.id,a.count,a.version,ix?.count||0,ix?.version||0,mesh.matrixWorld.version].join(':');
+ if(locustGeneratedMaskIndex?.stamp===stamp)return locustGeneratedMaskIndex;
  const points=[],seen=new Set(),v0=new THREE.Vector3(),v1=new THREE.Vector3(),v2=new THREE.Vector3();
  const add=(x,y,z)=>{const key=Math.round(x*1000)+','+Math.round(y*1000)+','+Math.round(z*1000);if(seen.has(key))return;seen.add(key);points.push({x,y,z});};
- for(const mesh of meshes){
-  const g=mesh.geometry,a=g.attributes.position,ix=g.index,count=ix?ix.count:a.count;
-  for(let i=0;i+2<count;i+=3){
-   v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);
-   v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);
-   v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
-   const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.min(4,Math.max(1,Math.ceil(edge/1.1)));
-   for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const q=u/n,w=v/n,d=1-q-w;add(v0.x*d+v1.x*q+v2.x*w,v0.y*d+v1.y*q+v2.y*w,v0.z*d+v1.z*q+v2.z*w);}
-  }
+ const count=ix?ix.count:a.count;
+ for(let i=0;i+2<count;i+=3){
+  v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
+  const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.min(4,Math.max(1,Math.ceil(edge/1.1)));
+  for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const q=u/n,w=v/n,d=1-q-w;add(v0.x*d+v1.x*q+v2.x*w,v0.y*d+v1.y*q+v2.y*w,v0.z*d+v1.z*q+v2.z*w);}
  }
- const build=(items,depth=0)=>{
-  if(!items.length)return null;const axis=depth&1?'z':'x',mid=items.length>>1;
-  items.sort((p,q)=>p[axis]-q[axis]);return {point:items[mid],axis,left:build(items.slice(0,mid),depth+1),right:build(items.slice(mid+1),depth+1)};
- };
- const tree=build(points.slice());
- return locustGeneratedMaskIndex={meshes,stamp,points,tree};
+ const build=(items,depth=0)=>{if(!items.length)return null;const axis=depth&1?'z':'x',mid=items.length>>1;items.sort((p,q)=>p[axis]-q[axis]);return {point:items[mid],axis,left:build(items.slice(0,mid),depth+1),right:build(items.slice(mid+1),depth+1)};};
+ return locustGeneratedMaskIndex={meshes:[mesh],stamp,points,tree:build(points.slice())};
 }
 function locustMaskPointAt(x,z,level=0,maxDistance=.9){
  const index=locustBuildMaskIndex();if(!index?.tree)return null;
@@ -333,6 +304,6 @@ function updateMonster(dt,t){
  if(locustAnimatedRoot){locustAnimatedRoot.position.set(0,0,0);locustAnimatedRoot.rotation.set(0,0,0)}
  if(!playerDead)document.getElementById('status').textContent='IT IS CHARGING';
 }
-const forward=new THREE.Vector3(),right=new THREE.Vector3();function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq())move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);if(!playerDead){const nx=player.x+move.x,nz=player.z+move.z;if(bodyClear(nx,nz,.38,1.75,player.x,player.z)){player.x=nx;player.z=nz}else{if(bodyClear(nx,player.z,.38,1.75,player.x,player.z))player.x=nx;if(bodyClear(player.x,nz,.38,1.75,player.x,player.z))player.z=nz}}camera.position.copy(player);updateChunks();updateMonster(dt,clock.elapsedTime);renderer.render(scene,camera)}
-updateChunks();tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+const forward=new THREE.Vector3(),right=new THREE.Vector3();function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq())move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);if(!playerDead){const nx=player.x+move.x,nz=player.z+move.z;if(bodyClear(nx,nz,.38,1.75,player.x,player.z)){player.x=nx;player.z=nz}else{if(bodyClear(nx,player.z,.38,1.75,player.x,player.z))player.x=nx;if(bodyClear(player.x,nz,.38,1.75,player.x,player.z))player.z=nz}}camera.position.copy(player);updateMonster(dt,clock.elapsedTime);renderer.render(scene,camera)}
+buildForest();tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
