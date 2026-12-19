@@ -180,7 +180,7 @@ function locustBuildMaskIndex(){
  const count=ix?ix.count:a.count;
  for(let i=0;i+2<count;i+=3){
   v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
-  const ab=v1.clone().sub(v0),ac=v2.clone().sub(v0),normalY=ab.z*ac.x-ab.x*ac.z;if(normalY<.9)continue;
+  const ab=v1.clone().sub(v0),ac=v2.clone().sub(v0),normalY=ab.z*ac.x-ab.x*ac.z,normalLength=ab.length()*ac.length();if(normalLength<1e-8||normalY/normalLength<.9)continue;
   const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.min(4,Math.max(1,Math.ceil(edge/1.1)));
   for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const q=u/n,w=v/n,d=1-q-w;add(v0.x*d+v1.x*q+v2.x*w,v0.y*d+v1.y*q+v2.y*w,v0.z*d+v1.z*q+v2.z*w);}
  }
@@ -268,7 +268,7 @@ let locustNavigationRestartPending=false;
 function locustRestartNavigation(){
  if(!monster||!spawned)return;
  // Discard every decision/cache from the previous navigation run.
- locustRebuildJoinedFloorMask();
+ // updateChunks() owns mask rebuilding; do not rebuild the same global mesh here.
  locustGeneratedMaskIndex=null;
  monster.userData.maskTargetCache=null;
  monster.userData.navigationRecoveryTarget=null;
