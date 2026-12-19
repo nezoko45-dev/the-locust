@@ -56,10 +56,21 @@ function convexHull(points){
 function buildContinuousFloorMask(){
  const parent=obstacles.map((_,i)=>i),find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}return i};
  const unite=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a};
- const radii=obstacles.map(o=>o.r+.47);
- for(let i=0;i<obstacles.length;i++)for(let j=i+1;j<obstacles.length;j++){
-  const a=obstacles[i],b=obstacles[j],rr=radii[i]+radii[j];
-  if((a.x-b.x)**2+(a.z-b.z)**2<rr*rr)unite(i,j);
+ const radii=obstacles.map(o=>o.r+.47),CELL=3.5,spatial=new Map();
+ for(let i=0;i<obstacles.length;i++){
+  const o=obstacles[i],bx=Math.floor(o.x/CELL),bz=Math.floor(o.z/CELL),key=bx+','+bz;
+  if(!spatial.has(key))spatial.set(key,[]);
+  spatial.get(key).push(i);
+ }
+ for(let i=0;i<obstacles.length;i++){
+  const a=obstacles[i],bx=Math.floor(a.x/CELL),bz=Math.floor(a.z/CELL),rr=radii[i];
+  for(let ox=-1;ox<=1;ox++)for(let oz=-1;oz<=1;oz++){
+   for(const j of spatial.get((bx+ox)+','+(bz+oz))||[]){
+    if(j<=i)continue;
+    const b=obstacles[j],sum=rr+radii[j],dx=a.x-b.x,dz=a.z-b.z;
+    if(dx*dx+dz*dz<sum*sum)unite(i,j);
+   }
+  }
  }
  const groups=new Map();
  for(let i=0;i<obstacles.length;i++){const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(i)}
