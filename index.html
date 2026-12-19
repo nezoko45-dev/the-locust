@@ -247,7 +247,7 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
   ud.lastValidMaskPosition={x:actor.position.x,z:actor.position.z};
   state.maskOn=true;state.maskMissFrames=0;state.maskHitFrames=(state.maskHitFrames||0)+1;
   if(state.hasBeenOffMask){state.hasBeenOffMask=false;state.lockedYaw=null;state.index=0;ud.navigationRecoveryTarget=null;}
-  const step=Math.min(speed*Math.max(0,dt),Math.max(0,targetDistance-1.1));
+  const step=Math.min(speed*Math.max(0,dt),Math.max(0,targetDistance-.12));
   const directClear=step<=0||locustMaskTargetRayClear(actor.position.x,actor.position.z,actor.position.x+Math.sin(targetYaw)*targetDistance,actor.position.z+Math.cos(targetYaw)*targetDistance,actor.position.y||0);
   if(directClear){state.lockedYaw=null;state.index=0;ud.navigationMode='FLOOR_MASK_RAY_DIRECT';return targetYaw;}
   state.hasBeenOffMask=true;
@@ -274,9 +274,13 @@ function updateMonster(dt,t){
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
   // Navigation uses direct joined-mask geometry checks and collider-based obstacle clearance.
   const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist);
+  // Turn toward the selected mask route every frame, even when movement is rejected.
+  const faceYaw=Number.isFinite(preferred)?preferred:targetYaw;
+  const turnDelta=Math.atan2(Math.sin(faceYaw-monster.rotation.y),Math.cos(faceYaw-monster.rotation.y));
+  monster.rotation.y+=turnDelta*Math.min(1,Math.max(0,dt)*9);
   const recoveryPoint=monster.userData?.navigationRecoveryTarget;
   const recoveryDistance=recoveringOffMask&&recoveryPoint?Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ):navDist;
-  const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-1.1));
+  const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-.12));
   if(step>0){
    // A heading is accepted only after joined-mask geometry validation at its movement point.
    const base=preferred;
@@ -295,7 +299,7 @@ function updateMonster(dt,t){
    }
    if(moved){
     const nx=oldX+Math.sin(moveYaw)*moveStep,nz=oldZ+Math.cos(moveYaw)*moveStep;
-    monster.position.set(nx,0,nz);monster.rotation.y=moveYaw;monsterSteerYaw=moveYaw;
+    monster.position.set(nx,0,nz);monsterSteerYaw=moveYaw;
     updateLocustSteeringDebug(monster,base,moveYaw,nearbyObstacles(oldX,oldZ,18));
     monsterStuckTime=0;
     // Do not overwrite the recovery state: it must persist until the underfoot
