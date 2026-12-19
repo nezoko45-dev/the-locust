@@ -15,7 +15,14 @@ for(let i=0;i<180;i++){const a=rand(i+500)*Math.PI*2,d=14+rand(i+800)*145,x=Math
 
 /* One continuous blue floor mask. The exact same cutout polygons drive navigation. */
 const MASK_HALF=180,MASK_Y=-.10,MASK_THICKNESS=.0127;
-let floorMaskMesh=null,floorMaskVisible=true,floorMaskHoles=[];
+let floorMaskMesh=null,floorMaskVisible=true,floorMaskHoles=[],maskNavNodes=[],maskNavBuckets=new Map();
+const NAV_CELL=4;
+function navBucketKey(x,z){return Math.floor(x/NAV_CELL)+','+Math.floor(z/NAV_CELL)}
+function buildMaskNavigation(geometry){maskNavNodes=[];maskNavBuckets=new Map();const p=geometry.attributes.position,edgeMap=new Map();const edgeKey=(a,b)=>{const ax=Math.round(a.x*1000),az=Math.round(a.z*1000),bx=Math.round(b.x*1000),bz=Math.round(b.z*1000);return ax<bx||ax===bx&&az<=bz?ax+','+az+'|'+bx+','+bz:bx+','+bz+'|'+ax+','+az};for(let i=0;i<p.count;i+=3){const a={x:p.getX(i),y:p.getY(i),z:p.getZ(i)},b={x:p.getX(i+1),y:p.getY(i+1),z:p.getZ(i+1)},c={x:p.getX(i+2),y:p.getY(i+2),z:p.getZ(i+2)};if(Math.abs(a.y-(MASK_Y+MASK_THICKNESS))>.0001||Math.abs(b.y-(MASK_Y+MASK_THICKNESS))>.0001||Math.abs(c.y-(MASK_Y+MASK_THICKNESS))>.0001)continue;const id=maskNavNodes.length,node={id,x:(a.x+b.x+c.x)/3,z:(a.z+b.z+c.z)/3,edges:[],tri:[a,b,c],minX:Math.min(a.x,b.x,c.x),maxX:Math.max(a.x,b.x,c.x),minZ:Math.min(a.z,b.z,c.z),maxZ:Math.max(a.z,b.z,c.z)};maskNavNodes.push(node);for(const [u,v] of [[a,b],[b,c],[c,a]]){const k=edgeKey(u,v);if(edgeMap.has(k)){const other=edgeMap.get(k);node.edges.push(other);maskNavNodes[other].edges.push(id)}else edgeMap.set(k,id)}const x0=Math.floor(node.minX/NAV_CELL),x1=Math.floor(node.maxX/NAV_CELL),z0=Math.floor(node.minZ/NAV_CELL),z1=Math.floor(node.maxZ/NAV_CELL);for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const k=x+','+z;if(!maskNavBuckets.has(k))maskNavBuckets.set(k,[]);maskNavBuckets.get(k).push(id)}}console.log('MESH NAV GRAPH',maskNavNodes.length,'triangles')}
+function pointInNavTriangle(x,z,t){const [a,b,c]=t.tri,v0x=c.x-a.x,v0z=c.z-a.z,v1x=b.x-a.x,v1z=b.z-a.z,v2x=x-a.x,v2z=z-a.z,den=v0x*v1z-v1x*v0z;if(Math.abs(den)<1e-9)return false;const u=(v2x*v1z-v1x*v2z)/den,v=(v0x*v2z-v2z*v0x)/den;return u>=-1e-5&&v>=-1e-5&&u+v<=1.00001}
+function navTriangleAt(x,z){for(const id of maskNavBuckets.get(navBucketKey(x,z))||[]){const n=maskNavNodes[id];if(x<n.minX-.001||x>n.maxX+.001||z<n.minZ-.001||z>n.maxZ+.001)continue;if(pointInNavTriangle(x,z,n))return id}return -1}
+function navNearestTriangle(x,z){let best=-1,bd=Infinity;const bx=Math.floor(x/NAV_CELL),bz=Math.floor(z/NAV_CELL);for(let ring=0;ring<5&&best<0;ring++)for(let ix=-ring;ix<=ring;ix++)for(let iz=-ring;iz<=ring;iz++){if(Math.max(Math.abs(ix),Math.abs(iz))!==ring)continue;for(const id of maskNavBuckets.get((bx+ix)+','+(bz+iz))||[]){const n=maskNavNodes[id],d=(n.x-x)**2+(n.z-z)**2;if(d<bd){bd=d;best=id}}}return best}
+function meshRoute(sx,sz,tx,tz){const start=navTriangleAt(sx,sz),goal=navTriangleAt(tx,tz);if(start<0||goal<0)return null;if(start===goal)return [{x:tx,z:tz}];const n=maskNavNodes.length,g=new Float64Array(n);g.fill(Infinity);const prev=new Int32Array(n);prev.fill(-1);const closed=new Uint8Array(n),heap=[];const push=(id,f)=>{let i=heap.length;heap.push({id,f});while(i){const p=(i-1)>>1;if(heap[p].f<=f)break;heap[i]=heap[p];i=p}heap[i]={id,f}};const pop=()=>{const root=heap[0],last=heap.pop();if(heap.length){let i=0;while(true){const l=i*2+1,r=l+1;if(l>=heap.length)break;const c=r<heap.length&&heap[r].f<heap[l].f?r:l;if(heap[c].f>=last.f)break;heap[i]=heap[c];i=c}heap[i]=last}return root};const heuristic=id=>Math.hypot(maskNavNodes[id].x-maskNavNodes[goal].x,maskNavNodes[id].z-maskNavNodes[goal].z);g[start]=0;push(start,heuristic(start));while(heap.length){const cur=pop(),id=cur.id;if(closed[id])continue;if(id===goal)break;closed[id]=1;const a=maskNavNodes[id];for(const next of a.edges){if(closed[next])continue;const b=maskNavNodes[next],cost=Math.hypot(a.x-b.x,a.z-b.z),tent=g[id]+cost;if(tent<g[next]){g[next]=tent;prev[next]=id;push(next,tent+heuristic(next))}}}if(prev[goal]===-1)return null;const ids=[];for(let id=goal;id!==start&&id!==-1;id=prev[id])ids.push(id);ids.reverse();return ids.map(id=>({x:maskNavNodes[id].x,z:maskNavNodes[id].z})).concat([{x:tx,z:tz}])}
 function convexHull(points){
  points.sort((a,b)=>a.x-b.x||a.z-b.z);
  const cross=(o,a,b)=>(a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x);
@@ -50,7 +57,7 @@ function buildContinuousFloorMask(){
  const src=extruded.attributes.position,idx=extruded.index,count=idx?idx.count:src.count,positions=new Float32Array(count*3);
  for(let i=0;i<count;i++){const vi=idx?idx.getX(i):i,j=i*3;positions[j]=src.getX(vi);positions[j+1]=MASK_Y+src.getZ(vi);positions[j+2]=-src.getY(vi)}
  extruded.dispose();
- const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));geometry.computeVertexNormals();geometry.computeBoundingSphere();
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));geometry.computeVertexNormals();geometry.computeBoundingSphere();buildMaskNavigation(geometry);
  if(floorMaskMesh){scene.remove(floorMaskMesh);floorMaskMesh.geometry.dispose();floorMaskMesh.material.dispose()}
  floorMaskMesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:0x168cff,side:THREE.DoubleSide,transparent:true,opacity:.32,depthWrite:false}));
  floorMaskMesh.name='Continuous_Blue_Floor_Mask_With_Obstacle_Cutouts';floorMaskMesh.frustumCulled=false;floorMaskMesh.visible=floorMaskVisible;scene.add(floorMaskMesh);
@@ -79,60 +86,19 @@ buildContinuousFloorMask();
 function clear(x,z,r,ox,oz){const n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of obstacles){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
 let yaw=0,pitch=0,locked=false;const overlay=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();renderer.domElement.addEventListener('click',()=>{if(!locked)renderer.domElement.requestPointerLock()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)overlay.style.display='none'});document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0018,-1.2,1.2)}});
-let monster=null,mixer=null,actions={},active=null,dead=false,respawnAt=0,side=1,detour=null,detourUntil=0;const clock=new THREE.Clock();
+let monster=null,mixer=null,actions={},active=null,dead=false,respawnAt=0,meshWaypoints=[],routeTimer=0;const clock=new THREE.Clock();
 function anim(type){if(!mixer)return;const ns=Object.keys(actions);let name=ns.find(n=>type==='attack'?/jump.?scare|jumpscare|jump scare/.test(n):/run|walk|move|locomotion/.test(n));if(!name&&type==='attack')name=ns.find(n=>/attack|bite|hit|strike/.test(n));if(!name)name=ns.find(n=>/idle|stand|default/.test(n))||ns[0];if(!name)return;const next=actions[name];if(active===next)return;next.reset();next.setLoop(type==='attack'?THREE.LoopOnce:THREE.LoopRepeat,type==='attack'?1:Infinity);next.clampWhenFinished=type==='attack';next.fadeIn(.12).play();if(active)active.fadeOut(.12);active=next}
-function spawn(){if(!monster)return;let done=false;for(let i=0;i<120;i++){const a=Math.random()*Math.PI*2,d=22+Math.random()*25,x=player.x+Math.cos(a)*d,z=player.z+Math.sin(a)*d;if(maskWalkable(x,z)){monster.position.set(x,0,z);done=true;break}}if(!done){const p=nearestMaskPoint(player.x+26,player.z-28,30);if(p)monster.position.set(p.x,0,p.z);else monster.position.set(player.x+26,0,player.z-28)}monster.rotation.y=Math.atan2(player.x-monster.position.x,player.z-monster.position.z);side=1;detour=null;detourUntil=0}
+function spawn(){if(!monster)return;let done=false;for(let i=0;i<120;i++){const a=Math.random()*Math.PI*2,d=22+Math.random()*25,x=player.x+Math.cos(a)*d,z=player.z+Math.sin(a)*d;if(maskWalkable(x,z)){monster.position.set(x,0,z);done=true;break}}if(!done){const p=nearestMaskPoint(player.x+26,player.z-28,30);if(p)monster.position.set(p.x,0,p.z);else monster.position.set(player.x+26,0,player.z-28)}monster.rotation.y=Math.atan2(player.x-monster.position.x,player.z-monster.position.z);meshWaypoints=[];routeTimer=0}
 new GLTFLoader().load('./the_locust_with_light.glb',g=>{monster=new THREE.Group();const pivot=new THREE.Group();pivot.rotation.y=Math.PI/2;monster.add(pivot);const model=g.scene;model.scale.setScalar(.9);model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});pivot.add(model);scene.add(monster);mixer=new THREE.AnimationMixer(model);for(const c of g.animations)actions[c.name.toLowerCase()]=mixer.clipAction(c);console.log('Locust clips:',g.animations.map(c=>c.name));anim('run');spawn();document.getElementById('status').textContent='IT IS HUNTING YOU'},undefined,e=>{console.error(e);document.getElementById('status').textContent='MODEL FAILED TO LOAD'});
 function caught(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.5;anim('attack');document.getElementById('status').textContent='THE LOCUST CAUGHT YOU'}
 function respawn(){dead=false;const a=Math.random()*Math.PI*2,d=50+Math.random()*35;player.set(monster.position.x+Math.cos(a)*d,1.7,monster.position.z+Math.sin(a)*d);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;spawn();anim('run')}
 function chase(dt){
- if(!monster||dead)return;
- let targetX=player.x,targetZ=player.z;
- if(!maskWalkable(targetX,targetZ)){
-  const target=nearestMaskPoint(targetX,targetZ,8);
-  if(target){targetX=target.x;targetZ=target.z}
- }
- const ox=monster.position.x,oz=monster.position.z;
- const dx=targetX-ox,dz=targetZ-oz,dist=Math.hypot(dx,dz);
- if(dist<1.5){caught();return}
- const direct=Math.atan2(dx,dz);
- const step=Math.min(7*dt,Math.max(0,dist-1.15));
- if(step<=0)return;
- if(!maskWalkable(ox,oz)){
-  const recovery=nearestMaskPoint(ox,oz,8);
-  if(!recovery)return;
-  const a=Math.atan2(recovery.x-ox,recovery.z-oz);
-  const recoveryDist=Math.hypot(recovery.x-ox,recovery.z-oz);
-  const move=Math.min(step,recoveryDist);
-  const nx=ox+Math.sin(a)*move,nz=oz+Math.cos(a)*move;
-  if(maskWalkable(nx,nz))monster.position.set(nx,0,nz);
-  return;
- }
- const tryMeshStep=(heading)=>{
-  const nx=ox+Math.sin(heading)*step,nz=oz+Math.cos(heading)*step;
-  if(!maskWalkable(nx,nz))return false;
-  monster.position.set(nx,0,nz);
-  const delta=Math.atan2(Math.sin(heading-monster.rotation.y),Math.cos(heading-monster.rotation.y));
-  monster.rotation.y+=delta*Math.min(1,dt*9);
-  anim('run');
-  return true;
- };
- if(tryMeshStep(direct)){detour=null;return}
- const tangentAngles=[18,30,44,60,78,100,125,150,170];
- let moved=false;
- if(detour!==null)moved=tryMeshStep(direct+side*detour*Math.PI/180);
- if(!moved){
-  for(const degrees of tangentAngles){
-   if(tryMeshStep(direct+side*degrees*Math.PI/180)){detour=degrees;moved=true;break}
-  }
- }
- if(!moved){
-  side=-side;detour=null;
-  for(const degrees of tangentAngles){
-   if(tryMeshStep(direct+side*degrees*Math.PI/180)){detour=degrees;moved=true;break}
-  }
- }
- if(!moved)anim('run');
+ if(!monster||dead)return;let tx=player.x,tz=player.z;if(!maskWalkable(tx,tz)){const p=nearestMaskPoint(tx,tz,8);if(p){tx=p.x;tz=p.z}}
+ const ox=monster.position.x,oz=monster.position.z;if(!maskWalkable(ox,oz)){const id=navNearestTriangle(ox,oz);if(id<0)return;const n=maskNavNodes[id],ang=Math.atan2(n.x-ox,n.z-oz),d=Math.hypot(n.x-ox,n.z-oz),step=Math.min(7*dt,d);monster.position.set(ox+Math.sin(ang)*step,0,oz+Math.cos(ang)*step);return}
+ routeTimer-=dt;if(routeTimer<=0||!meshWaypoints.length){meshWaypoints=meshRoute(ox,oz,tx,tz)||[];routeTimer=.35}if(!meshWaypoints.length){anim('run');return}
+ while(meshWaypoints.length&&Math.hypot(meshWaypoints[0].x-ox,meshWaypoints[0].z-oz)<.55)meshWaypoints.shift();if(!meshWaypoints.length){if(Math.hypot(tx-ox,tz-oz)<1.5)caught();return}
+ const w=meshWaypoints[0],dx=w.x-ox,dz=w.z-oz,d=Math.hypot(dx,dz);if(d<.001)return;const step=Math.min(7*dt,d),heading=Math.atan2(dx,dz),nx=ox+Math.sin(heading)*step,nz=oz+Math.cos(heading)*step;
+ if(maskWalkable(nx,nz)){monster.position.set(nx,0,nz);const delta=Math.atan2(Math.sin(heading-monster.rotation.y),Math.cos(heading-monster.rotation.y));monster.rotation.y+=delta*Math.min(1,dt*9);anim('run')}else{meshWaypoints=[];routeTimer=0}if(Math.hypot(tx-monster.position.x,tz-monster.position.z)<1.5)caught();
 }
 const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3();
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);chase(dt);renderer.render(scene,camera)}
