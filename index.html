@@ -95,27 +95,25 @@ function locustFindNearestMaskPoint(x,z){
  return best;
 }
 function locustRebuildJoinedFloorMask(){
- const remaining=new Set(chunks.keys()),shapes=[];
- while(remaining.size){
-  const first=remaining.values().next().value,[sx,sz]=first.split(',').map(Number),queue=[[sx,sz]],component=[];remaining.delete(first);
-  for(let qi=0;qi<queue.length;qi++){const [x,z]=queue[qi];component.push([x,z]);for(const [nx,nz] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){const key=nx+','+nz;if(remaining.delete(key))queue.push([nx,nz]);}}
-  const xs=component.map(p=>p[0]),zs=component.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs),shape=new THREE.Shape(),loaded=new Set(component.map(([x,z])=>x+','+z));
-  shape.moveTo(minX*CHUNK,-minZ*CHUNK);shape.lineTo((maxX+1)*CHUNK,-minZ*CHUNK);shape.lineTo((maxX+1)*CHUNK,-(maxZ+1)*CHUNK);shape.lineTo(minX*CHUNK,-(maxZ+1)*CHUNK);shape.closePath();
-  for(let x=minX;x<=maxX;x++)for(let z=minZ;z<=maxZ;z++)if(!loaded.has(x+','+z)){const x0=x*CHUNK,x1=x0+CHUNK,y0=-z*CHUNK,y1=-(z+1)*CHUNK,hole=new THREE.Path();hole.moveTo(x0,y0);hole.lineTo(x0,y1);hole.lineTo(x1,y1);hole.lineTo(x1,y0);hole.closePath();shape.holes.push(hole);}
-  for(const [cx,cz] of component)for(const o of chunks.get(cx+','+cz).userData.colliders){
+ const parts=[];let total=0;
+ for(const [key,g] of chunks){
+  const [cx,cz]=key.split(',').map(Number),shape=new THREE.Shape();
+  shape.moveTo(0,0);shape.lineTo(CHUNK,0);shape.lineTo(CHUNK,-CHUNK);shape.lineTo(0,-CHUNK);shape.closePath();
+  for(const o of g.userData.colliders){
    if(o.yMin>.08)continue;
-   const ax=o.ax,ay=-o.az,r=o.r+.47,hole=new THREE.Path();hole.absarc(ax,ay,r,0,Math.PI*2,true);shape.holes.push(hole);
+   const ax=o.ax-cx*CHUNK,ay=-(o.az-cz*CHUNK),bx=o.bx-cx*CHUNK,by=-(o.bz-cz*CHUNK),r=o.r+.47,dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),hole=new THREE.Path();
+   if(len<1e-5)hole.absarc(ax,ay,r,0,Math.PI*2,true);
+   else{const angle=Math.atan2(dy,dx),nx=-dy/len*r,ny=dx/len*r;hole.moveTo(ax+nx,ay+ny);hole.lineTo(bx+nx,by+ny);hole.absarc(bx,by,r,angle+Math.PI/2,angle-Math.PI/2,true);hole.lineTo(ax-nx,ay-ny);hole.absarc(ax,ay,r,angle-Math.PI/2,angle-3*Math.PI/2,true);hole.closePath();}
+   shape.holes.push(hole);
   }
-  shapes.push(shape);
+  const part=new THREE.ExtrudeGeometry(shape,{depth:0.0508,bevelEnabled:false,curveSegments:4}),src=part.attributes.position,idx=part.index,count=idx?idx.count:src.count;
+  const positions=new Float32Array(count*3);
+  for(let i=0;i<count;i++){const vi=idx?idx.getX(i):i,j=i*3;positions[j]=src.getX(vi)+cx*CHUNK;positions[j+1]=-.1158+src.getZ(vi);positions[j+2]=-src.getY(vi)+cz*CHUNK;}
+  part.dispose();parts.push(positions);total+=positions.length;
  }
- let geo=null;
- if(shapes.length){
-  const extruded=new THREE.ExtrudeGeometry(shapes,{depth:0.0508,bevelEnabled:false,curveSegments:6});
-  const src=extruded.attributes.position,idx=extruded.index,count=idx?idx.count:src.count,positions=new Float32Array(count*3);
-  for(let i=0;i<count;i++){const vi=idx?idx.getX(i):i,x=src.getX(vi),y=src.getY(vi),z=src.getZ(vi),j=i*3;positions[j]=x;positions[j+1]=-.1158-z;positions[j+2]=-y;}
-  geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();extruded.dispose();
- }
- if(!geo){if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere();}locustGeneratedMaskIndex=null;locustBuildMaskTriangleCache(null);return;}
+ if(!total){if(locustJoinedFloorMask){locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=new THREE.BufferGeometry();locustJoinedFloorMask.geometry.computeBoundingSphere();}locustGeneratedMaskIndex=null;locustBuildMaskTriangleCache(null);return;}
+ const merged=new Float32Array(total);let offset=0;for(const p of parts){merged.set(p,offset);offset+=p.length;}
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(merged,3));geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
  if(!locustJoinedFloorMask){locustJoinedFloorMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x00ff9d,side:THREE.DoubleSide,transparent:true,opacity:locustFloorMasksVisible?.88:0,depthWrite:false,depthTest:true}));locustJoinedFloorMask.name='Locust_Global_Continuous_Solid_Floor_Mask';Object.assign(locustJoinedFloorMask.userData,{navigationFloorMask:true,navigationOnly:true,noCollision:true,globalGenerated:true,thickness:0.0508});locustJoinedFloorMask.frustumCulled=false;scene.add(locustJoinedFloorMask);}
  else{locustJoinedFloorMask.geometry.dispose();locustJoinedFloorMask.geometry=geo;}
  locustJoinedFloorMask.position.set(0,0,0);locustJoinedFloorMask.rotation.set(0,0,0);locustJoinedFloorMask.updateMatrixWorld(true);locustBuildMaskTriangleCache(geo);locustGeneratedMaskIndex=null;
