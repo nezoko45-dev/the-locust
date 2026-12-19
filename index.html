@@ -177,45 +177,43 @@ function locustBuildMaskIndex(){
  mesh.updateWorldMatrix(true,false);const g=mesh.geometry,a=g.attributes.position,ix=g.index;
  const stamp=[g.id,a.count,a.version,ix?.count||0,ix?.version||0].join(':');
  if(locustGeneratedMaskIndex?.mesh===mesh&&locustGeneratedMaskIndex.stamp===stamp)return locustGeneratedMaskIndex;
- // Keep real sampled surface positions from the floor-mask triangles. No raster,
- // cell buckets, or spatial grid: every stored point is interpolated on a triangle.
+ // Generate bounded samples directly on the real mask triangles, then build a
+ // balanced 2D k-d tree solely to accelerate lookups (not a navigation grid).
  const points=[],seen=new Set(),v0=new THREE.Vector3(),v1=new THREE.Vector3(),v2=new THREE.Vector3();
- const add=(x,y,z)=>{
-  const key=Math.round(x*1000)+','+Math.round(y*1000)+','+Math.round(z*1000);
-  if(seen.has(key))return;seen.add(key);points.push({x,y,z});
- };
+ const add=(x,y,z)=>{const key=Math.round(x*1000)+','+Math.round(y*1000)+','+Math.round(z*1000);if(seen.has(key))return;seen.add(key);points.push({x,y,z});};
  const count=ix?ix.count:a.count;
  for(let i=0;i+2<count;i+=3){
   v0.fromBufferAttribute(a,ix?ix.getX(i):i).applyMatrix4(mesh.matrixWorld);
   v1.fromBufferAttribute(a,ix?ix.getX(i+1):i+1).applyMatrix4(mesh.matrixWorld);
   v2.fromBufferAttribute(a,ix?ix.getX(i+2):i+2).applyMatrix4(mesh.matrixWorld);
-  const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0));
-  const n=Math.min(6,Math.max(1,Math.ceil(edge/.7)));
-  for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){
-   const b=u/n,c=v/n,d=1-b-c;
-   add(v0.x*d+v1.x*b+v2.x*c,v0.y*d+v1.y*b+v2.y*c,v0.z*d+v1.z*b+v2.z*c);
-  }
+  const edge=Math.max(v0.distanceTo(v1),v1.distanceTo(v2),v2.distanceTo(v0)),n=Math.min(4,Math.max(1,Math.ceil(edge/1.1)));
+  for(let u=0;u<=n;u++)for(let v=0;v<=n-u;v++){const q=u/n,w=v/n,d=1-q-w;add(v0.x*d+v1.x*q+v2.x*w,v0.y*d+v1.y*q+v2.y*w,v0.z*d+v1.z*q+v2.z*w);}
  }
- return locustGeneratedMaskIndex={mesh,stamp,points};
+ const build=(items,depth=0)=>{
+  if(!items.length)return null;const axis=depth&1?'z':'x',mid=items.length>>1;
+  items.sort((p,q)=>p[axis]-q[axis]);return {point:items[mid],axis,left:build(items.slice(0,mid),depth+1),right:build(items.slice(mid+1),depth+1)};
+ };
+ const tree=build(points.slice());
+ return locustGeneratedMaskIndex={mesh,stamp,points,tree};
 }
-function locustMaskPointAt(x,z,level=0,maxDistance=.48){
- const index=locustBuildMaskIndex();if(!index)return null;
- let best=null,bestScore=Infinity;
- for(const q of index.points){
-  const dx=q.x-x,dz=q.z-z,d=Math.hypot(dx,dz),dy=Math.abs(q.y-level);
-  if(d<=maxDistance&&dy<3.5){const score=d+dy*.025;if(score<bestScore){bestScore=score;best={point:q,distance:d}}}
- }
- return best;
+function locustMaskPointAt(x,z,level=0,maxDistance=.9){
+ const index=locustBuildMaskIndex();if(!index?.tree)return null;
+ let best=null,bestScore=maxDistance*maxDistance;
+ const visit=node=>{
+  if(!node)return;const q=node.point,dx=q.x-x,dz=q.z-z,dy=Math.abs(q.y-level),d2=dx*dx+dz*dz,score=d2+(dy*.025)*(dy*.025);
+  if(d2<=maxDistance*maxDistance&&dy<3.5&&score<bestScore){bestScore=score;best={point:q,distance:Math.sqrt(d2)};}
+  const delta=node.axis==='x'?dx:dz,near=delta>0?node.left:node.right,far=delta>0?node.right:node.left;
+  visit(near);if(delta*delta<=bestScore)visit(far);
+ };
+ visit(index.tree);return best;
 }
 function locustMaskTargetRayClear(x1,z1,x2,z2,level=0){
- const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(1,Math.ceil(d/.35));
- for(let i=1;i<=steps;i++){const t=i/steps;if(!locustMaskPointAt(x1+(x2-x1)*t,z1+(z2-z1)*t,level,.48))return false}
+ const d=Math.hypot(x2-x1,z2-z1),steps=Math.max(1,Math.ceil(d/.55));
+ for(let i=1;i<=steps;i++){const t=i/steps;if(!locustMaskPointAt(x1+(x2-x1)*t,z1+(z2-z1)*t,level,.9))return false;}
  return true;
 }
 function locustNearestMaskPosition(x,z,level=0,maxDistance=8){
- const index=locustBuildMaskIndex();if(!index)return null;let best=null,bestD=Infinity;
- for(const q of index.points){const d=Math.hypot(q.x-x,q.z-z);if(d<bestD&&d<=maxDistance&&Math.abs(q.y-level)<3.5){bestD=d;best={x:q.x,y:q.y,z:q.z,distance:d}}}
- return best;
+ const hit=locustMaskPointAt(x,z,level,maxDistance);return hit?{x:hit.point.x,y:hit.point.y,z:hit.point.z,distance:hit.distance}:null;
 }
 function locustFloorMaskRayHit(x,z,actor){return locustMaskPointAt(x,z,actor?.position?.y||0)?.point||null;}
 function locustFloorMaskTangentYaw(actor,targetYaw){
@@ -274,9 +272,11 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
   ud.navigationMode='FLOOR_MASK_NO_TANGENT_RAY';return null;
  }
  state.maskOn=false;state.maskHitFrames=0;state.maskMissFrames=(state.maskMissFrames||0)+1;state.hasBeenOffMask=true;
- if(state.lockedYaw===null){const tangent=locustFloorMaskTangentYaw(actor,targetYaw);if(tangent!==null)state.lockedYaw=tangent;}
- if(state.lockedYaw!==null){ud.navigationMode='OFF_MASK_FLOOR_RAY_TANGENT_RECOVERY';ud.navigationRecoveryTarget={x:actor.position.x+Math.sin(state.lockedYaw)*1.35,z:actor.position.z+Math.cos(state.lockedYaw)*1.35};return state.lockedYaw;}
- ud.navigationMode='OFF_MASK_NO_FLOOR_RAY_FOUND';return null;
+ const last=ud.lastValidMaskPosition;
+ if(last){const rx=last.x-actor.position.x,rz=last.z-actor.position.z;if(Math.hypot(rx,rz)>.12){ud.navigationMode='OFF_MASK_RETURN_TO_RECORDED_MASK_POSITION';ud.navigationRecoveryTarget={x:last.x,z:last.z};return Math.atan2(rx,rz);}}
+ const nearest=locustNearestMaskPosition(actor.position.x,actor.position.z,actor.position.y||0,8);
+ if(nearest){ud.navigationMode='OFF_MASK_RETURN_TO_NEAREST_MASK_POSITION';ud.navigationRecoveryTarget={x:nearest.x,z:nearest.z};return Math.atan2(nearest.x-actor.position.x,nearest.z-actor.position.z);}
+ ud.navigationMode='OFF_MASK_NO_MASK_POSITION_FOUND';return targetYaw;
 }
 
 function updateMonster(dt,t){
@@ -290,7 +290,9 @@ function updateMonster(dt,t){
   const speed=7,oldX=monster.position.x,oldZ=monster.position.z;
   // Navigation uses direct joined-mask geometry checks and collider-based obstacle clearance.
   const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist);
-  const step=recoveringOffMask?speed*Math.max(0,dt):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-1.1));
+  const recoveryPoint=monster.userData?.navigationRecoveryTarget;
+  const recoveryDistance=recoveringOffMask&&recoveryPoint?Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ):navDist;
+  const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-1.1));
   if(step>0){
    // A heading is accepted only after joined-mask geometry validation at its movement point.
    const base=preferred;
@@ -303,7 +305,8 @@ function updateMonster(dt,t){
      const tangentRecovery=tangentActive&&monster.userData?.tangentLock?.hasBeenOffMask===true;
      // Only the explicit off-mask recovery may cross missing floor. A tangent
      // selected while already on the mask must remain on the joined mask.
-     if(!locustFloorMaskRayHit(nx,nz,monster))continue;
+     if(!recoveringOffMask&&!locustFloorMaskRayHit(nx,nz,monster))continue;
+     if(recoveringOffMask&&recoveryPoint){const before=Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ),after=Math.hypot(recoveryPoint.x-nx,recoveryPoint.z-nz);if(after>=before)continue;}
      moveYaw=base;moveStep=attempt;moved=true;break;
     }
    }
