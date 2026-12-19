@@ -321,6 +321,8 @@ function updateMonster(dt,t){
     return false;
    };
    if(Number.isFinite(base))tryHeading(base,[1,.7,.4,.2,.1]);
+   // If off the mask with no recovery point, keep pursuing instead of freezing.
+   if(!moved&&recoveringOffMask&&!recoveryPoint&&Number.isFinite(targetYaw))tryHeading(targetYaw,[1,.7,.4,.2,.1]);
    // If the preferred heading is blocked, test one tangent side at a time.
    if(!moved&&!recoveringOffMask){
     const lock=monster.userData.tangentLock||(monster.userData.tangentLock={side:1,index:0});
