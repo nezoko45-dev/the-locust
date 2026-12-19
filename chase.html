@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Locust — New Chase Page</title><style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e4eee2;font-family:Arial}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:22px;letter-spacing:.2em;font-weight:bold;text-shadow:0 2px 8px #000}#status{position:absolute;right:22px;top:22px;font-size:11px;letter-spacing:.14em;text-shadow:0 2px 8px #000}#hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.1em;white-space:nowrap;text-shadow:0 2px 8px #000}#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:white}#start{position:fixed;inset:0;z-index:4;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#17231b,#020403 75%)}#panel{padding:30px}h1{font:normal clamp(38px,8vw,68px) Georgia;letter-spacing:.2em;margin:0 0 12px}p{font:13px/1.8 Arial;color:#aebcae}button{padding:13px 28px;margin:16px;background:#14251a;border:1px solid #9eb59c;color:white;letter-spacing:.16em;cursor:pointer}</style></head><body>
-<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Fresh page. Fresh movement system.<br>The Locust directly tracks and chases the player.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
+<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · M MASK</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Fresh page. Continuous blue floor mask with obstacle cutouts.<br>The Locust tracks your position and follows the walkable mesh.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -12,19 +12,129 @@ const floor=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),new THREE.MeshStan
 const obstacles=[],trunkMat=new THREE.MeshStandardMaterial({color:0x29251d}),leafMat=new THREE.MeshStandardMaterial({color:0x101b14});
 function rand(n){const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
 for(let i=0;i<180;i++){const a=rand(i+500)*Math.PI*2,d=14+rand(i+800)*145,x=Math.cos(a)*d,z=Math.sin(a)*d;if(Math.hypot(x,z)<12)continue;const h=7+rand(i)*10,r=.35+rand(i+1)*.3;const tree=new THREE.Mesh(new THREE.CylinderGeometry(r*.45,r,h,7),trunkMat);tree.position.set(x,h/2,z);scene.add(tree);obstacles.push({x,z,r:r+.25});if(rand(i+4)>.15){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(3,1),leafMat);crown.position.set(x,h*.9,z);crown.scale.set(1.2,.7,1.2);scene.add(crown)}}
+
+/* One continuous blue floor mask. The exact same cutout polygons drive navigation. */
+const MASK_HALF=180,MASK_Y=-.10,MASK_THICKNESS=.0127;
+let floorMaskMesh=null,floorMaskVisible=true,floorMaskHoles=[];
+function convexHull(points){
+ points.sort((a,b)=>a.x-b.x||a.z-b.z);
+ const cross=(o,a,b)=>(a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x);
+ const lower=[],upper=[];
+ for(const p of points){while(lower.length>=2&&cross(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p)}
+ for(let i=points.length-1;i>=0;i--){const p=points[i];while(upper.length>=2&&cross(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p)}
+ lower.pop();upper.pop();return lower.concat(upper);
+}
+function buildContinuousFloorMask(){
+ const parent=obstacles.map((_,i)=>i),find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}return i};
+ const unite=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a};
+ const radii=obstacles.map(o=>o.r+.47);
+ for(let i=0;i<obstacles.length;i++)for(let j=i+1;j<obstacles.length;j++){
+  const a=obstacles[i],b=obstacles[j],rr=radii[i]+radii[j];
+  if((a.x-b.x)**2+(a.z-b.z)**2<rr*rr)unite(i,j);
+ }
+ const groups=new Map();
+ for(let i=0;i<obstacles.length;i++){const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(i)}
+ const shape=new THREE.Shape();
+ shape.moveTo(-MASK_HALF,MASK_HALF);shape.lineTo(MASK_HALF,MASK_HALF);shape.lineTo(MASK_HALF,-MASK_HALF);shape.lineTo(-MASK_HALF,-MASK_HALF);shape.closePath();
+ floorMaskHoles=[];
+ for(const ids of groups.values()){
+  const cloud=[];
+  for(const id of ids){const o=obstacles[id],r=radii[id];for(let k=0;k<16;k++){const a=k*Math.PI/8;cloud.push({x:o.x+Math.cos(a)*r,z:o.z+Math.sin(a)*r})}}
+  const hull=convexHull(cloud);if(hull.length<3)continue;
+  const xs=hull.map(p=>p.x),zs=hull.map(p=>p.z),hole={points:hull,minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)};
+  floorMaskHoles.push(hole);
+  const path=new THREE.Path(),ordered=hull.slice().reverse();
+  path.moveTo(ordered[0].x,-ordered[0].z);for(let k=1;k<ordered.length;k++)path.lineTo(ordered[k].x,-ordered[k].z);path.closePath();shape.holes.push(path);
+ }
+ const extruded=new THREE.ExtrudeGeometry(shape,{depth:MASK_THICKNESS,bevelEnabled:false,curveSegments:4});
+ const src=extruded.attributes.position,idx=extruded.index,count=idx?idx.count:src.count,positions=new Float32Array(count*3);
+ for(let i=0;i<count;i++){const vi=idx?idx.getX(i):i,j=i*3;positions[j]=src.getX(vi);positions[j+1]=MASK_Y+src.getZ(vi);positions[j+2]=-src.getY(vi)}
+ extruded.dispose();
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));geometry.computeVertexNormals();geometry.computeBoundingSphere();
+ if(floorMaskMesh){scene.remove(floorMaskMesh);floorMaskMesh.geometry.dispose();floorMaskMesh.material.dispose()}
+ floorMaskMesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({color:0x168cff,side:THREE.DoubleSide,transparent:true,opacity:.32,depthWrite:false}));
+ floorMaskMesh.name='Continuous_Blue_Floor_Mask_With_Obstacle_Cutouts';floorMaskMesh.frustumCulled=false;floorMaskMesh.visible=floorMaskVisible;scene.add(floorMaskMesh);
+ console.log('BLUE FLOOR MASK BUILT',floorMaskHoles.length,'merged cutouts');
+}
+function insidePolygon(x,z,poly){
+ let inside=false,pts=poly.points;
+ for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+  const a=pts[i],b=pts[j];
+  if(((a.z>z)!==(b.z>z))&&(x<(b.x-a.x)*(z-a.z)/(b.z-a.z+1e-12)+a.x))inside=!inside;
+ }
+ return inside;
+}
+function maskWalkable(x,z){
+ if(x<-MASK_HALF||x>MASK_HALF||z<-MASK_HALF||z>MASK_HALF)return false;
+ for(const h of floorMaskHoles){if(x<h.minX||x>h.maxX||z<h.minZ||z>h.maxZ)continue;if(insidePolygon(x,z,h))return false}
+ return true;
+}
+function maskPathClear(x1,z1,x2,z2,spacing=.72){
+ const d=Math.hypot(x2-x1,z2-z1),n=Math.max(1,Math.ceil(d/spacing));
+ for(let i=0;i<=n;i++){const t=i/n;if(!maskWalkable(x1+(x2-x1)*t,z1+(z2-z1)*t))return false}
+ return true;
+}
+function nearestMaskPoint(x,z,maxRadius=7){
+ if(maskWalkable(x,z))return {x,z};
+ for(let r=.2;r<=maxRadius;r+=.2){const count=Math.max(16,Math.ceil(Math.PI*2*r/.25));for(let i=0;i<count;i++){const a=i/count*Math.PI*2,qx=x+Math.cos(a)*r,qz=z+Math.sin(a)*r;if(maskWalkable(qx,qz))return {x:qx,z:qz}}}
+ return null;
+}
+buildContinuousFloorMask();
+
 function clear(x,z,r,ox,oz){const n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of obstacles){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
 let yaw=0,pitch=0,locked=false;const overlay=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();renderer.domElement.addEventListener('click',()=>{if(!locked)renderer.domElement.requestPointerLock()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)overlay.style.display='none'});document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0018,-1.2,1.2)}});
 let monster=null,mixer=null,actions={},active=null,dead=false,respawnAt=0,side=1,detour=null,detourUntil=0;const clock=new THREE.Clock();
 function anim(type){if(!mixer)return;const ns=Object.keys(actions);let name=ns.find(n=>type==='attack'?/jump.?scare|jumpscare|jump scare/.test(n):/run|walk|move|locomotion/.test(n));if(!name&&type==='attack')name=ns.find(n=>/attack|bite|hit|strike/.test(n));if(!name)name=ns.find(n=>/idle|stand|default/.test(n))||ns[0];if(!name)return;const next=actions[name];if(active===next)return;next.reset();next.setLoop(type==='attack'?THREE.LoopOnce:THREE.LoopRepeat,type==='attack'?1:Infinity);next.clampWhenFinished=type==='attack';next.fadeIn(.12).play();if(active)active.fadeOut(.12);active=next}
-function spawn(){if(!monster)return;let done=false;for(let i=0;i<60;i++){const a=Math.random()*Math.PI*2,d=22+Math.random()*25,x=player.x+Math.cos(a)*d,z=player.z+Math.sin(a)*d;if(clear(x,z,.8,x,z)){monster.position.set(x,0,z);done=true;break}}if(!done)monster.position.set(player.x+26,0,player.z-28);monster.rotation.y=Math.atan2(player.x-monster.position.x,player.z-monster.position.z);side=1;detour=null}
+function spawn(){if(!monster)return;let done=false;for(let i=0;i<120;i++){const a=Math.random()*Math.PI*2,d=22+Math.random()*25,x=player.x+Math.cos(a)*d,z=player.z+Math.sin(a)*d;if(maskWalkable(x,z)){monster.position.set(x,0,z);done=true;break}}if(!done){const p=nearestMaskPoint(player.x+26,player.z-28,30);if(p)monster.position.set(p.x,0,p.z);else monster.position.set(player.x+26,0,player.z-28)}monster.rotation.y=Math.atan2(player.x-monster.position.x,player.z-monster.position.z);side=1;detour=null;detourUntil=0}
 new GLTFLoader().load('./the_locust_with_light.glb',g=>{monster=new THREE.Group();const pivot=new THREE.Group();pivot.rotation.y=Math.PI/2;monster.add(pivot);const model=g.scene;model.scale.setScalar(.9);model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});pivot.add(model);scene.add(monster);mixer=new THREE.AnimationMixer(model);for(const c of g.animations)actions[c.name.toLowerCase()]=mixer.clipAction(c);console.log('Locust clips:',g.animations.map(c=>c.name));anim('run');spawn();document.getElementById('status').textContent='IT IS HUNTING YOU'},undefined,e=>{console.error(e);document.getElementById('status').textContent='MODEL FAILED TO LOAD'});
 function caught(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.5;anim('attack');document.getElementById('status').textContent='THE LOCUST CAUGHT YOU'}
 function respawn(){dead=false;const a=Math.random()*Math.PI*2,d=50+Math.random()*35;player.set(monster.position.x+Math.cos(a)*d,1.7,monster.position.z+Math.sin(a)*d);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;spawn();anim('run')}
-function chase(dt){if(!monster||dead)return;const dx=player.x-monster.position.x,dz=player.z-monster.position.z,d=Math.hypot(dx,dz);if(d<1.5){caught();return}const direct=Math.atan2(dx,dz),step=Math.min(7*dt,d-1.15),ox=monster.position.x,oz=monster.position.z;let chosen=direct,moved=false;function attempt(a){const x=ox+Math.sin(a)*step,z=oz+Math.cos(a)*step;if(clear(x,z,.82,ox,oz)){monster.position.set(x,0,z);chosen=a;moved=true;return true}return false}
-if(!attempt(direct)){const angles=[25,45,65,90,120,150];let found=false;if(detour!==null&&clock.elapsedTime<detourUntil)found=attempt(detour);if(!found)for(const deg of angles){if(attempt(direct+side*deg*Math.PI/180)){detour=chosen;detourUntil=clock.elapsedTime+1.2;found=true;break}}if(!found){side=-side;detour=null;for(const deg of angles){if(attempt(direct+side*deg*Math.PI/180)){detour=chosen;detourUntil=clock.elapsedTime+1.2;found=true;break}}}}
-const face=moved?chosen:direct,delta=Math.atan2(Math.sin(face-monster.rotation.y),Math.cos(face-monster.rotation.y));monster.rotation.y+=delta*Math.min(1,dt*(moved?9:5));if(moved)anim('run')}
+function chase(dt){
+ if(!monster||dead)return;
+ let targetX=player.x,targetZ=player.z;
+ if(!maskWalkable(targetX,targetZ)){const target=nearestMaskPoint(targetX,targetZ,8);if(target){targetX=target.x;targetZ=target.z}}
+ const dx=targetX-monster.position.x,dz=targetZ-monster.position.z,dist=Math.hypot(dx,dz);
+ if(dist<1.5){caught();return}
+ const direct=Math.atan2(dx,dz),step=Math.min(7*dt,Math.max(0,dist-1.15)),ox=monster.position.x,oz=monster.position.z;
+ if(!maskWalkable(ox,oz)){
+  const recovery=nearestMaskPoint(ox,oz,8);
+  if(!recovery)return;
+  const yawToMask=Math.atan2(recovery.x-ox,recovery.z-oz),move=Math.min(7*dt,Math.hypot(recovery.x-ox,recovery.z-oz));
+  const nx=ox+Math.sin(yawToMask)*move,nz=oz+Math.cos(yawToMask)*move;
+  if(maskPathClear(ox,oz,nx,nz,.18))monster.position.set(nx,0,nz);
+  return;
+ }
+ let chosen=direct,moved=false;
+ const tryHeading=(heading,lookAhead=1.45)=>{
+  const testX=ox+Math.sin(heading)*lookAhead,testZ=oz+Math.cos(heading)*lookAhead;
+  if(!maskPathClear(ox,oz,testX,testZ,.22))return false;
+  const nx=ox+Math.sin(heading)*step,nz=oz+Math.cos(heading)*step;
+  if(!maskPathClear(ox,oz,nx,nz,.16))return false;
+  chosen=heading;monster.position.set(nx,0,nz);moved=true;return true;
+ };
+ if(maskPathClear(ox,oz,targetX,targetZ,.72)){
+  detour=null;tryHeading(direct,Math.max(.2,step));
+ }else{
+  const angles=[18,30,44,60,78,100,125,150,170];
+  let found=false;
+  // Commit to one side while following the edge; only change sides if it has no valid path.
+  if(detour!==null)found=tryHeading(direct+side*detour*Math.PI/180);
+  if(!found){
+   for(const degrees of angles){if(tryHeading(direct+side*degrees*Math.PI/180)){detour=degrees;found=true;break}}
+  }
+  if(!found){
+   side=-side;detour=null;
+   for(const degrees of angles){if(tryHeading(direct+side*degrees*Math.PI/180)){detour=degrees;found=true;break}}
+  }
+ }
+ if(moved){
+  const delta=Math.atan2(Math.sin(chosen-monster.rotation.y),Math.cos(chosen-monster.rotation.y));
+  monster.rotation.y+=delta*Math.min(1,dt*9);anim('run');
+ }
+}
 const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3();
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);chase(dt);renderer.render(scene,camera)}
+addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat){floorMaskVisible=!floorMaskVisible;if(floorMaskMesh)floorMaskMesh.visible=floorMaskVisible;document.getElementById('status').textContent=floorMaskVisible?'BLUE FLOOR MASK: ON':'BLUE FLOOR MASK: OFF'}});
 frame();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
