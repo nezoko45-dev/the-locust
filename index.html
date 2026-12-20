@@ -256,22 +256,9 @@ function createObjectRayGizmos(parent,maxRays=40){
 }
 const locustObjectGizmos=createObjectRayGizmos(world);
 const locustObjectRaycaster=new THREE.Raycaster(),locustObjectRayBox=new THREE.Box3(),locustObjectRayNpc=new THREE.Vector3(),locustObjectRayOrigin=new THREE.Vector3(),locustObjectRayDir=new THREE.Vector3(),locustObjectRaySum=new THREE.Vector3();
-function locustObjectRaySteer(position,target,range=15){
- const desired=new THREE.Vector3(target.x-position.x,0,target.z-position.z);if(desired.lengthSq()<1e-7)return desired;desired.normalize();locustObjectRayNpc.set(position.x,1.25,position.z);
- const active=locustObstacleMeshes.filter(m=>m?.geometry&&m.visible&&m.parent?.parent===world),nearby=[];
- for(const mesh of active){mesh.updateWorldMatrix(true,false);const box=locustObjectRayBox.setFromObject(mesh),center=box.getCenter(new THREE.Vector3()),d=center.distanceTo(locustObjectRayNpc);if(d>.05&&d<range)nearby.push({mesh,d})}
- nearby.sort((a,b)=>a.d-b.d);locustObjectRaySum.set(0,0,0);let clear=0;
- locustObjectGizmos.begin();
- for(const item of nearby.slice(0,30)){const box=locustObjectRayBox.setFromObject(item.mesh);box.clampPoint(locustObjectRayNpc,locustObjectRayOrigin);
-  if(locustObjectRayOrigin.distanceToSquared(locustObjectRayNpc)<.0004){const center=box.getCenter(new THREE.Vector3()),dir=locustObjectRayNpc.clone().sub(center).normalize(),size=box.getSize(new THREE.Vector3());if(dir.lengthSq()<.5)continue;locustObjectRayOrigin.copy(center).addScaledVector(dir,Math.max(size.x,size.y,size.z)*.5)}
-  locustObjectRayDir.subVectors(locustObjectRayNpc,locustObjectRayOrigin);const d=locustObjectRayDir.length();if(d<.08)continue;locustObjectRayDir.multiplyScalar(1/d);
-  locustObjectRaycaster.set(locustObjectRayOrigin,locustObjectRayDir);locustObjectRaycaster.near=.015;locustObjectRaycaster.far=d-.04;
-  const rayClear=!locustObjectRaycaster.intersectObjects(nearby.map(v=>v.mesh),false).some(h=>h.object!==item.mesh);locustObjectGizmos.add(locustObjectRayOrigin,locustObjectRayNpc,rayClear);if(!rayClear)continue;
-  locustObjectRaySum.addScaledVector(locustObjectRayDir,1/(1+item.d*.09));clear++;
- }
- locustObjectGizmos.end();
- if(clear)desired.addScaledVector(locustObjectRaySum.normalize(),.9).normalize();return desired;
-}
+function locustPerlinHash(ix,iz,seed){let h=(Math.imul(ix,374761393)+Math.imul(iz,668265263)+Math.imul(seed|0,1442695041))|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295;}
+function locustPerlinNoise(x,z,seed){const ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz,fade=t=>t*t*t*(t*(t*6-15)+10),grad=(gx,gz,dx,dz)=>{const h=locustPerlinHash(gx,gz,seed)*8|0,dirs=[[1,0],[-1,0],[0,1],[0,-1],[.707,.707],[-.707,.707],[.707,-.707],[-.707,-.707]],v=dirs[h];return v[0]*dx+v[1]*dz},u=fade(fx),v=fade(fz),a=grad(ix,iz,fx,fz),b=grad(ix+1,iz,fx-1,fz),d=grad(ix,iz+1,fx,fz-1),e=grad(ix+1,iz+1,fx-1,fz-1),lerp=(a,b,t)=>a+(b-a)*t;return lerp(lerp(a,b,u),lerp(d,e,u),v)*1.65;}
+function locustObjectRaySteer(position,target,range=15){const dx=target.x-position.x,dz=target.z-position.z,dist=Math.hypot(dx,dz);if(dist<1e-7)return new THREE.Vector3();const fx=dx/dist,fz=dz/dist,look=Math.min(range,Math.max(3.2,dist)),near=nearbyObstacles(position.x,position.z,look+2);let nearest=Infinity;for(const o of near)nearest=Math.min(nearest,Math.sqrt(pointSegmentDistanceSq(position.x,position.z,o))-o.r);const weight=near.length?THREE.MathUtils.clamp((6-nearest)/6,0,1)*.52:0,time=(typeof elapsed==='number'?elapsed:0)*.035,seed=1049,angles=[0];for(let a=15;a<=165;a+=15)angles.push(a,-a);let best=null,bestScore=-Infinity;for(const degrees of angles){const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a),vx=fx*c-fz*s,vz=fx*s+fz*c,ex=position.x+vx*look,ez=position.z+vz*look;if(!bodyClear(ex,ez,.82,2.8,position.x,position.z))continue;const noise=locustPerlinNoise(ex*.17+time,ez*.17-time,seed),alignment=vx*fx+vz*fz,score=alignment*2.2+noise*weight;if(score>bestScore){bestScore=score;best={x:vx,z:vz,noise,degrees}}}if(!best)return new THREE.Vector3();position.locustNoiseValue=best.noise;position.locustNoiseTurn=best.degrees;return new THREE.Vector3(best.x,0,best.z);}
 function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
  const underfoot=!!locustFloorMaskRayHit(actor.position.x,actor.position.z,actor);
