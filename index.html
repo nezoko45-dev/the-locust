@@ -49,10 +49,11 @@ const leafMat=new THREE.MeshStandardMaterial({color:0x101b14,roughness:1});
 const world=new THREE.Group();scene.add(world);
 const chunks=new Map(),worldObstacles=[],CHUNK=42,KEEP=1;world.userData.colliders=worldObstacles;let locustMaskTriangles=[],locustMaskCells=new Map();
 function seeded(n){let x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
-function beam(a,b,r,mat,parent){const d=new THREE.Vector3().subVectors(b,a),m=new THREE.Mesh(new THREE.CylinderGeometry(r*.72,r,d.length(),5),mat);m.userData.navObstacle=true;m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());m.castShadow=true;parent.add(m);const off=parent.position;parent.userData.colliders.push({ax:a.x+off.x,az:a.z+off.z,bx:b.x+off.x,bz:b.z+off.z,r:r+.16,yMin:Math.min(a.y,b.y)-r,yMax:Math.max(a.y,b.y)+r});return m}
-function makeTree(parent,x,z,seed){const h=7+seeded(seed)*11,r=.32+seeded(seed+1)*.38;const trunk=new THREE.Mesh(new THREE.CylinderGeometry(r*.42,r,h,7),trunkMat);trunk.userData.navObstacle=true;trunk.position.set(x,h/2,z);trunk.castShadow=true;parent.add(trunk);const off=parent.position;parent.userData.colliders.push({ax:x+off.x,az:z+off.z,bx:x+off.x,bz:z+off.z,r:r+.16,yMin:0,yMax:h});
+const locustObstacleMeshes=[];
+function beam(a,b,r,mat,parent){const d=new THREE.Vector3().subVectors(b,a),m=new THREE.Mesh(new THREE.CylinderGeometry(r*.72,r,d.length(),5),mat);m.userData.navObstacle=true;m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());m.castShadow=true;parent.add(m);locustObstacleMeshes.push(m);const off=parent.position;parent.userData.colliders.push({ax:a.x+off.x,az:a.z+off.z,bx:b.x+off.x,bz:b.z+off.z,r:r+.16,yMin:Math.min(a.y,b.y)-r,yMax:Math.max(a.y,b.y)+r});return m}
+function makeTree(parent,x,z,seed){const h=7+seeded(seed)*11,r=.32+seeded(seed+1)*.38;const trunk=new THREE.Mesh(new THREE.CylinderGeometry(r*.42,r,h,7),trunkMat);trunk.userData.navObstacle=true;trunk.position.set(x,h/2,z);trunk.castShadow=true;parent.add(trunk);locustObstacleMeshes.push(trunk);const off=parent.position;parent.userData.colliders.push({ax:x+off.x,az:z+off.z,bx:x+off.x,bz:z+off.z,r:r+.16,yMin:0,yMax:h});
 const count=2+Math.floor(seeded(seed+2)*3);for(let j=0;j<count;j++){const y=h*(.48+seeded(seed+10+j)*.48),ang=seeded(seed+30+j)*Math.PI*2,len=2.5+seeded(seed+50+j)*5;const start=new THREE.Vector3(x,y,z),end=new THREE.Vector3(x+Math.cos(ang)*len,y+1.1+seeded(seed+70+j)*2,z+Math.sin(ang)*len);beam(start,end,.12+seeded(seed+80+j)*.1,branchMat,parent);if(j%2===0){const twigEnd=end.clone().add(new THREE.Vector3(Math.cos(ang+1)*len*.45,1,Math.sin(ang+1)*len*.45));beam(end,twigEnd,.07,branchMat,parent)}}
-if(seeded(seed+4)>.18){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.4+seeded(seed+5)*2,1),leafMat);crown.position.set(x,h*.91,z);crown.scale.set(1.2,.7,1.2);crown.castShadow=true;parent.add(crown)}}
+if(seeded(seed+4)>.18){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.4+seeded(seed+5)*2,1),leafMat);crown.position.set(x,h*.91,z);crown.scale.set(1.2,.7,1.2);crown.castShadow=true;parent.add(crown);locustObstacleMeshes.push(crown)}}
 let locustJoinedFloorMask=null;
 function locustBuildMaskTriangleCache(geo){
  locustMaskTriangles=[];locustMaskCells=new Map();
@@ -240,6 +241,21 @@ function locustResolveMaskTarget(actor,targetX,targetZ){
  if(!nearest)return null;
  const resolved={x:nearest.x,z:nearest.z,onMask:false,sourceX:targetX,sourceZ:targetZ,distance:nearest.distance};actor.userData.maskTargetCache=resolved;return resolved;
 }
+const locustObjectRaycaster=new THREE.Raycaster(),locustObjectRayBox=new THREE.Box3(),locustObjectRayNpc=new THREE.Vector3(),locustObjectRayOrigin=new THREE.Vector3(),locustObjectRayDir=new THREE.Vector3(),locustObjectRaySum=new THREE.Vector3();
+function locustObjectRaySteer(position,target,range=15){
+ const desired=new THREE.Vector3(target.x-position.x,0,target.z-position.z);if(desired.lengthSq()<1e-7)return desired;desired.normalize();locustObjectRayNpc.set(position.x,1.25,position.z);
+ const active=locustObstacleMeshes.filter(m=>m?.geometry&&m.visible&&m.parent?.parent===world),nearby=[];
+ for(const mesh of active){mesh.updateWorldMatrix(true,false);const box=locustObjectRayBox.setFromObject(mesh),center=box.getCenter(new THREE.Vector3()),d=center.distanceTo(locustObjectRayNpc);if(d>.05&&d<range)nearby.push({mesh,d})}
+ nearby.sort((a,b)=>a.d-b.d);locustObjectRaySum.set(0,0,0);let clear=0;
+ for(const item of nearby.slice(0,30)){const box=locustObjectRayBox.setFromObject(item.mesh);box.clampPoint(locustObjectRayNpc,locustObjectRayOrigin);
+  if(locustObjectRayOrigin.distanceToSquared(locustObjectRayNpc)<.0004){const center=box.getCenter(new THREE.Vector3()),dir=locustObjectRayNpc.clone().sub(center).normalize(),size=box.getSize(new THREE.Vector3());if(dir.lengthSq()<.5)continue;locustObjectRayOrigin.copy(center).addScaledVector(dir,Math.max(size.x,size.y,size.z)*.5)}
+  locustObjectRayDir.subVectors(locustObjectRayNpc,locustObjectRayOrigin);const d=locustObjectRayDir.length();if(d<.08)continue;locustObjectRayDir.multiplyScalar(1/d);
+  locustObjectRaycaster.set(locustObjectRayOrigin,locustObjectRayDir);locustObjectRaycaster.near=.015;locustObjectRaycaster.far=d-.04;
+  if(locustObjectRaycaster.intersectObjects(nearby.map(v=>v.mesh),false).some(h=>h.object!==item.mesh))continue;
+  locustObjectRaySum.addScaledVector(locustObjectRayDir,1/(1+item.d*.09));clear++;
+ }
+ if(clear)desired.addScaledVector(locustObjectRaySum.normalize(),.9).normalize();return desired;
+}
 function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
  const underfoot=!!locustFloorMaskRayHit(actor.position.x,actor.position.z,actor);
@@ -247,25 +263,8 @@ function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,ta
   ud.lastValidMaskPosition={x:actor.position.x,z:actor.position.z};
   state.maskOn=true;state.maskMissFrames=0;state.maskHitFrames=(state.maskHitFrames||0)+1;
   if(state.hasBeenOffMask){state.hasBeenOffMask=false;state.lockedYaw=null;state.index=0;ud.navigationRecoveryTarget=null;}
-  const p=actor.position,fx=Math.sin(targetYaw),fz=Math.cos(targetYaw),lx=fz,lz=-fx,near=[];
-  for(const o of nearbyObstacles(p.x,p.z,Math.min(14,Math.max(5,targetDistance)))){
-   if(o.yMin>bodyHeight||o.yMax<.05)continue;
-   const cx=(o.ax+o.bx)*.5,cz=(o.az+o.bz)*.5,ox=cx-p.x,oz=cz-p.z,forward=ox*fx+oz*fz,side=ox*lx+oz*lz;
-   const d=Math.max(0,Math.hypot(ox,oz)-(o.r||0)-radius);
-   if(forward>=-1&&d<9)near.push({o,cx,cz,d,side});
-  }
-  let left=null,right=null;
-  for(const q of near){if(q.side>0&&(!left||q.d<left.d))left=q;else if(q.side<0&&(!right||q.d<right.d))right=q}
-  let vx=fx,vz=fz,mode='MIDPOINT_CHASE';
-  if(left&&right){
-   const point=q=>{const ox=p.x-q.cx,oz=p.z-q.cz,n=Math.hypot(ox,oz)||1,clear=(q.o.r||0)+radius+.72;return {x:q.cx+ox/n*clear,z:q.cz+oz/n*clear}};
-   const a=point(left),b=point(right),offset=((a.x+b.x)*.5-p.x)*lx+((a.z+b.z)*.5-p.z)*lz,k=Math.max(-.88,Math.min(.88,offset*.85));
-   vx+=lx*k;vz+=lz*k;mode='MIDPOINT_CORRIDOR';
-  }else{
-   const q=left||right;
-   if(q&&q.d<6){const sign=left?-1:1,k=Math.pow(Math.max(0,1-q.d/6),2)*.95;vx+=lx*sign*k;vz+=lz*sign*k;mode='MIDPOINT_ONE_SIDE'}
-  }
-  const n=Math.hypot(vx,vz)||1;ud.navigationMode=mode;return Math.atan2(vx/n,vz/n);
+  const p=actor.position,guided=locustObjectRaySteer(p,{x:p.x+Math.sin(targetYaw)*Math.max(4,targetDistance),z:p.z+Math.cos(targetYaw)*Math.max(4,targetDistance)});
+  ud.navigationMode='OBJECT_TO_NPC_CLEAR_RAYS';return Math.atan2(guided.x,guided.z);
  }
  state.maskOn=false;state.maskHitFrames=0;state.maskMissFrames=(state.maskMissFrames||0)+1;state.hasBeenOffMask=true;
  const last=ud.lastValidMaskPosition;
