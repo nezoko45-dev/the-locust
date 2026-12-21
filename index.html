@@ -258,6 +258,27 @@ const locustObjectGizmos=createObjectRayGizmos(world);
 const locustObjectRaycaster=new THREE.Raycaster(),locustObjectRayBox=new THREE.Box3(),locustObjectRayNpc=new THREE.Vector3(),locustObjectRayOrigin=new THREE.Vector3(),locustObjectRayDir=new THREE.Vector3(),locustObjectRaySum=new THREE.Vector3();
 function locustPerlinHash(ix,iz,seed){let h=(Math.imul(ix,374761393)+Math.imul(iz,668265263)+Math.imul(seed|0,1442695041))|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295;}
 function locustPerlinNoise(x,z,seed){const ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz,fade=t=>t*t*t*(t*(t*6-15)+10),grad=(gx,gz,dx,dz)=>{const h=locustPerlinHash(gx,gz,seed)*8|0,dirs=[[1,0],[-1,0],[0,1],[0,-1],[.707,.707],[-.707,.707],[.707,-.707],[-.707,-.707]],v=dirs[h];return v[0]*dx+v[1]*dz},u=fade(fx),v=fade(fz),a=grad(ix,iz,fx,fz),b=grad(ix+1,iz,fx-1,fz),d=grad(ix,iz+1,fx,fz-1),e=grad(ix+1,iz+1,fx-1,fz-1),lerp=(a,b,t)=>a+(b-a)*t;return lerp(lerp(a,b,u),lerp(d,e,u),v)*1.65;}
+
+// Depth-frame optical-flow perception. The joined floor mask and existing movement validation remain authoritative.
+const opticalFlowDepthTarget=new THREE.WebGLRenderTarget(48,28,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,format:THREE.RGBAFormat,type:THREE.UnsignedByteType,depthBuffer:true});
+const opticalFlowDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+const opticalFlowDepthCamera=new THREE.PerspectiveCamera(55,48/28,.12,36),opticalFlowDepthPixels=new Uint8Array(48*28*4);
+function opticalFlowDesiredYaw(actor,target,dt){
+ if(!actor?.position||!target)return null;const ud=actor.userData||(actor.userData={}),now=performance.now()/1000;
+ if(ud._opticalFlowCache&&now-ud._opticalFlowCache.time<.2)return ud._opticalFlowCache.yaw;
+ const cam=opticalFlowDepthCamera;cam.aspect=48/28;cam.near=.12;cam.far=36;cam.fov=55;cam.position.set(actor.position.x,actor.position.y+1.15,actor.position.z);cam.rotation.set(0,(Number.isFinite(actor.rotation?.y)?actor.rotation.y:0)+Math.PI,0);cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+ const oldTarget=renderer.getRenderTarget(),oldOverride=scene.overrideMaterial,oldAuto=renderer.autoClear,oldColor=renderer.getClearColor(new THREE.Color()).clone(),oldAlpha=renderer.getClearAlpha(),visible=actor.visible;
+ try{actor.visible=false;scene.overrideMaterial=opticalFlowDepthMaterial;renderer.autoClear=true;renderer.setClearColor(0xffffff,1);renderer.setRenderTarget(opticalFlowDepthTarget);renderer.clear();renderer.render(scene,cam);renderer.readRenderTargetPixels(opticalFlowDepthTarget,0,0,48,28,opticalFlowDepthPixels)}
+ finally{renderer.setRenderTarget(oldTarget);scene.overrideMaterial=oldOverride;renderer.autoClear=oldAuto;renderer.setClearColor(oldColor,oldAlpha);actor.visible=visible}
+ const depth=new Float32Array(48*28);for(let i=0;i<depth.length;i++){const k=i*4;depth[i]=opticalFlowDepthPixels[k]/255+opticalFlowDepthPixels[k+1]/65025+opticalFlowDepthPixels[k+2]/16581375+opticalFlowDepthPixels[k+3]/4228250625}
+ const prior=ud._opticalFlowDepth,risk=new Array(9).fill(0),count=new Array(9).fill(0);
+ if(prior)for(let y=5;y<=22;y+=5)for(let x=4;x<=44;x+=5){const center=depth[y*48+x];if(center>=.9998)continue;let best=Infinity,bx=0,by=0;for(let sy=-2;sy<=2;sy++)for(let sx=-2;sx<=2;sx++){let cost=0,n=0;for(let py=-1;py<=1;py++)for(let px=-1;px<=1;px++){const ax=x+px,ay=y+py,xx=ax+sx,yy=ay+sy;if(xx<1||xx>=47||yy<1||yy>=27)continue;const a=depth[ay*48+ax],b=prior[yy*48+xx];if(a>=.9998&&b>=.9998)continue;cost+=Math.abs(a-b);n++}if(n>=4){cost/=n;cost+=Math.hypot(sx,sy)*.00004;if(cost<best){best=cost;bx=sx;by=sy}}}if(best>.035||!Number.isFinite(best))continue;const sector=Math.min(8,Math.floor(x/48*9)),distance=(.12*36)/(1-center*(36-.12)),near=THREE.MathUtils.clamp((36-distance)/30,0,1);risk[sector]+=Math.max(0,((x-24)*bx+(y-14)*by)/22)*(.5+near*2)+Math.hypot(bx,by)*.015*near;count[sector]++}
+ if(prior)for(let i=0;i<9;i++)if(count[i])risk[i]/=count[i];ud._opticalFlowDepth=depth;
+ const targetYaw=Math.atan2(target.x-actor.position.x,target.z-actor.position.z),half=Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov*.5))*cam.aspect);let yaw=targetYaw,scoreBest=-Infinity;
+ for(let i=0;i<9;i++){const u=((i+.5)/9)*2-1,candidate=(actor.rotation?.y||targetYaw)+Math.atan(u*Math.tan(half)),err=Math.atan2(Math.sin(candidate-targetYaw),Math.cos(candidate-targetYaw)),score=Math.cos(err)*3.2-risk[i]*2.1-Math.abs(err)*.08;if(score>scoreBest){scoreBest=score;yaw=candidate}}
+ ud._opticalFlowRisk=risk;ud._opticalFlowCache={time:now,yaw};return yaw;
+}
+
 function locustObjectRaySteer(position,target,range=15){const dx=target.x-position.x,dz=target.z-position.z,dist=Math.hypot(dx,dz);if(dist<1e-7)return new THREE.Vector3();const fx=dx/dist,fz=dz/dist,look=Math.min(range,Math.max(3.2,dist)),near=nearbyObstacles(position.x,position.z,look+2);let nearest=Infinity;for(const o of near)nearest=Math.min(nearest,Math.sqrt(pointSegmentDistanceSq(position.x,position.z,o))-o.r);const weight=near.length?THREE.MathUtils.clamp((6-nearest)/6,0,1)*.52:0,time=(typeof elapsed==='number'?elapsed:0)*.035,seed=1049,angles=[0];for(let a=15;a<=165;a+=15)angles.push(a,-a);let best=null,bestScore=-Infinity;for(const degrees of angles){const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a),vx=fx*c-fz*s,vz=fx*s+fz*c,ex=position.x+vx*look,ez=position.z+vz*look;if(!bodyClear(ex,ez,.82,2.8,position.x,position.z))continue;const noise=locustPerlinNoise(ex*.17+time,ez*.17-time,seed),alignment=vx*fx+vz*fz,score=alignment*2.2+noise*weight;if(score>bestScore){bestScore=score;best={x:vx,z:vz,noise,degrees}}}if(!best)return new THREE.Vector3();position.locustNoiseValue=best.noise;position.locustNoiseTurn=best.degrees;return new THREE.Vector3(best.x,0,best.z);}
 function locustGeometrySteeringYaw(actor,targetYaw,radius,bodyHeight,dt,speed,targetDistance){
  const ud=actor.userData||(actor.userData={}),state=ud.tangentLock||(ud.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
@@ -315,7 +336,7 @@ function updateMonster(dt,t){
   // Track the target through the joined blue floor mask; never cut across mask holes.
   const preferred=locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist);
   // Turn toward the selected mask route every frame, even when movement is rejected.
-  const faceYaw=Number.isFinite(preferred)?preferred:targetYaw;
+  const flowYaw=recoveringOffMask?null:opticalFlowDesiredYaw(monster,{x:navX,z:navZ},dt);const flowPreferred=Number.isFinite(flowYaw)?flowYaw:preferred;const faceYaw=Number.isFinite(flowPreferred)?flowPreferred:targetYaw;
   const turnDelta=Math.atan2(Math.sin(faceYaw-monster.rotation.y),Math.cos(faceYaw-monster.rotation.y));
   monster.rotation.y+=turnDelta*Math.min(1,Math.max(0,dt)*9);
   const recoveryPoint=monster.userData?.navigationRecoveryTarget;
@@ -323,7 +344,7 @@ function updateMonster(dt,t){
   const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-.12));
   if(step>0){
    // A heading is accepted only after joined-mask geometry validation at its movement point.
-   const base=preferred;
+   const base=flowPreferred;
    let moved=false,moveYaw=base,moveStep=0;
    const tryHeading=(heading,scales)=>{
     for(const scale of scales){
@@ -335,6 +356,7 @@ function updateMonster(dt,t){
     return false;
    };
    if(Number.isFinite(base))tryHeading(base,[1,.7,.4,.2,.1]);
+   if(!moved&&Number.isFinite(preferred)&&preferred!==base)tryHeading(preferred,[1,.7,.4,.2,.1]);
    // If the preferred heading is blocked, test one tangent side at a time.
    if(!moved&&!recoveringOffMask){
     const lock=monster.userData.tangentLock||(monster.userData.tangentLock={side:1,index:0});
