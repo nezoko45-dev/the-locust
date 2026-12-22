@@ -165,36 +165,24 @@ function locustVectorWaypoint(p,target){
 function midpointNavigate(dt){
  if(!monster||dead)return;
  const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
- // Restore the close-range catch and jumpscare before waypoint steering can stop short.
  if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
  if(dist<.001)return;
- const ud=monster.userData||(monster.userData={}),now=performance.now();
- let waypoint=ud._targetVectorWaypoint;
- if(waypoint&&Math.hypot(waypoint.x-p.x,waypoint.z-p.z)<.72){
-  if(ud._targetVectorKey)ud._targetVectorField?.visited.set(ud._targetVectorKey,now);
-  waypoint=null;ud._targetVectorWaypoint=null;ud._targetVectorKey=null;
+ const ud=monster.userData||(monster.userData={}),forward=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist));
+ let best=null,bestScore=-Infinity;
+ for(let degrees=-90;degrees<=90;degrees+=15){
+  const yaw=forward+degrees*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
+  if(!clear(ex,ez,.48,p.x,p.z))continue;
+  const noise=locustPerlin(ex*.19+clock.elapsedTime*.025,ez*.19-clock.elapsedTime*.025);
+  const alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.4+noise*.95-Math.abs(degrees)*.0015;
+  if(score>bestScore){bestScore=score;best={vx,vz,noise,degrees}}
  }
- if(!waypoint){
-  const chosen=locustVectorWaypoint(p,target);
-  if(chosen){waypoint=chosen.node;ud._targetVectorWaypoint=waypoint;ud._targetVectorKey=chosen.key}
- }
- const flow=locustVectorDirectionAt(p.x,p.z,target);
- let vx=waypoint?waypoint.x-p.x:flow.x,vz=waypoint?waypoint.z-p.z:flow.z,n=Math.hypot(vx,vz)||1;vx/=n;vz/=n;
- const step=Math.min(7*Math.min(dt,.04),Math.max(.0,dist-.8)),nx=p.x+vx*step,nz=p.z+vz*step;
- if(step<=.0001)return;
- if(clear(nx,nz,.48,p.x,p.z))p.set(nx,0,nz);
- else{
-  // Keep a single tangent side while blocked; do not blend left/right probes.
-  const tangent=locustVectorDirectionAt(p.x,p.z,target),tx=p.x+tangent.x*step,tz=p.z+tangent.z*step;
-  if(clear(tx,tz,.48,p.x,p.z))p.set(tx,0,tz);
-  else{ud._targetVectorWaypoint=null;ud._targetVectorKey=null}
- }
- const mx=p.x-(ud._targetVectorPrevX??p.x),mz=p.z-(ud._targetVectorPrevZ??p.z);
- if(Math.hypot(mx,mz)>.0001)monster.rotation.y=Math.atan2(mx,mz);
- ud._targetVectorPrevX=p.x;ud._targetVectorPrevZ=p.z;
- anim('run');
- const near=nearbyObstacles(p.x,p.z,8);
- document.getElementById('status').textContent='TARGET VECTOR FIELD · '+(waypoint?'WAYPOINT FOLLOW':'DIRECT FIELD')+' · '+near.length+' NEARBY OBJECTS';
+ if(!best){document.getElementById('status').textContent='PERLIN · NO CLEAR DIRECTION';anim('run');return}
+ const step=Math.min(7*dt,Math.max(0,dist-.8));if(step<=.0001)return;
+ const nx=p.x+best.vx*step,nz=p.z+best.vz*step;
+ if(!clear(nx,nz,.48,p.x,p.z)){document.getElementById('status').textContent='PERLIN · STEP BLOCKED';return}
+ p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(best.vx,best.vz);
+ ud.locustNoiseValue=best.noise;ud.locustNoiseTurn=best.degrees;anim('run');
+ document.getElementById('status').textContent='PERLIN STEERING · TURN '+best.degrees+'°';
 }
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
