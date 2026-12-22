@@ -168,14 +168,13 @@ function midpointNavigate(dt){
  if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
  if(dist<.001)return;
  const ud=monster.userData||(monster.userData={}),forward=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist));
- let best=null,bestScore=-Infinity;
- for(let degrees=-90;degrees<=90;degrees+=15){
-  const yaw=forward+degrees*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
+ const pick=side=>{let best=null,bestScore=-Infinity;for(let degrees=0;degrees<=165;degrees+=15){
+  const signed=degrees===0?0:degrees*side,yaw=forward+signed*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
   if(!clear(ex,ez,.48,p.x,p.z))continue;
-  const noise=locustPerlin(ex*.19+clock.elapsedTime*.025,ez*.19-clock.elapsedTime*.025);
-  const alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.4+noise*.95-Math.abs(degrees)*.0015;
-  if(score>bestScore){bestScore=score;best={vx,vz,noise,degrees}}
- }
+  const noise=locustPerlin(ex*.19+clock.elapsedTime*.025,ez*.19-clock.elapsedTime*.025),alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.4+noise*.95-Math.abs(signed)*.0015;
+  if(score>bestScore){bestScore=score;best={vx,vz,noise,degrees:signed}}
+ }return best};
+ let side=ud._perlinSide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._perlinSide=side}
  if(!best){document.getElementById('status').textContent='PERLIN · NO CLEAR DIRECTION';anim('run');return}
  const step=Math.min(7*dt,Math.max(0,dist-.8));if(step<=.0001)return;
  const nx=p.x+best.vx*step,nz=p.z+best.vz*step;
