@@ -28,59 +28,35 @@ function obstacleKey(x,z){return Math.floor(x/RAY_CELL)+','+Math.floor(z/RAY_CEL
 function addObstacle(o){const k=obstacleKey(o.x,o.z);if(!obstacleBuckets.has(k))obstacleBuckets.set(k,new Set());obstacleBuckets.get(k).add(o)}
 function removeObstacle(o){const k=obstacleKey(o.x,o.z),set=obstacleBuckets.get(k);if(set){set.delete(o);if(!set.size)obstacleBuckets.delete(k)}}
 function nearbyObstacles(x,z,r){const out=[],x0=Math.floor((x-r)/RAY_CELL),x1=Math.floor((x+r)/RAY_CELL),z0=Math.floor((z-r)/RAY_CELL),z1=Math.floor((z+r)/RAY_CELL),rr=r*r;for(let ix=x0;ix<=x1;ix++)for(let iz=z0;iz<=z1;iz++)for(const o of obstacleBuckets.get(ix+','+iz)||[]){const dx=o.x-x,dz=o.z-z;if(dx*dx+dz*dz<rr)out.push(o)}return out}
-/* Fixed floor anchors cast rays toward the moving Locust. The reversed ray
-   direction (Locust -> fixed anchor) is the actual steering input. */
-const locustRayAnchorCache=new Map();
+/* Independently moving obstacle rays. Each ray has its own phase and frequency. */
 let locustRayGizmos=false;
-function locustFixedRayGuide(p,targetX,targetZ){
- const cell=3.5,cx=Math.floor(p.x/cell),cz=Math.floor(p.z/cell),active=new Set();
- let best=null,bestScore=-Infinity;
- for(let iz=-2;iz<=2;iz++)for(let ix=-2;ix<=2;ix++){
-  const ax=(cx+ix)*cell,az=(cz+iz)*cell,dx=ax-p.x,dz=az-p.z,d=Math.hypot(dx,dz);
-  if(d<.35||d>7.25)continue;
-  const key=(cx+ix)+','+(cz+iz);active.add(key);
-  let anchor=locustRayAnchorCache.get(key);
-  if(!anchor){
-   const geometry=new THREE.BufferGeometry();
-   geometry.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(6),3));
-   geometry.setDrawRange(0,2);
-   const material=new THREE.LineBasicMaterial({color:0x7dffad,transparent:true,opacity:.48});
-   const line=new THREE.Line(geometry,material);line.frustumCulled=false;line.visible=locustRayGizmos;scene.add(line);
-   anchor={x:ax,z:az,line};locustRayAnchorCache.set(key,anchor);
-  }
-  anchor.line.visible=locustRayGizmos;
-  const pos=anchor.line.geometry.attributes.position;
-  pos.setXYZ(0,ax,.035,az);pos.setXYZ(1,p.x,.48,p.z);pos.needsUpdate=true;
-  const ux=dx/d,uz=dz/d,progress=ux*targetX+uz*targetZ;
-  if(progress<-.08||!clear(ax,az,.08,p.x,p.z))continue;
-  const nx=p.x+ux*1.25,nz=p.z+uz*1.25;
-  if(!clear(nx,nz,.48,p.x,p.z))continue;
-  const score=progress*5-d*.035;
-  if(score>bestScore){bestScore=score;best={x:ux,z:uz};}
+const locustRayLines=[];
+function updateLocustRayGizmo(index,p,x,z,clearPath){
+ let line=locustRayLines[index];
+ if(!line){
+  const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
+  const material=new THREE.LineBasicMaterial({color:0x35ff8a,transparent:true,opacity:.9,depthTest:true});
+  line=new THREE.Line(geometry,material);line.frustumCulled=false;line.visible=locustRayGizmos;
+  scene.add(line);locustRayLines[index]=line;
  }
- for(const [key,anchor] of locustRayAnchorCache){
-  if(!active.has(key)){scene.remove(anchor.line);anchor.line.geometry.dispose();anchor.line.material.dispose();locustRayAnchorCache.delete(key);}
+ line.geometry.setFromPoints([new THREE.Vector3(p.x,.48,p.z),new THREE.Vector3(x,.48,z)]);
+ line.material.color.setHex(clearPath?0x35ff8a:0xff4055);
+ line.visible=locustRayGizmos;
+}
+function hideUnusedLocustRays(count){for(let i=count;i<locustRayLines.length;i++)locustRayLines[i].visible=false}
+function locustIndependentRayGuide(p,targetX,targetZ){
+ const dx=targetX-p.x,dz=targetZ-p.z,dist=Math.hypot(dx,dz)||1,forward=Math.atan2(dx,dz),look=Math.min(5.8,Math.max(3,dist)),time=clock.elapsedTime;
+ const rays=[];
+ for(let i=0;i<17;i++){
+  const base=(i-8)*18.75*Math.PI/180;
+  const wobble=Math.sin(time*(.62+(i%5)*.11)+i*2.399)*.13+Math.sin(time*(.37+(i%4)*.09)+i*1.713)*.075;
+  const angle=base+wobble,yaw=forward+angle,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look,clearPath=clear(ex,ez,.48,p.x,p.z);
+  updateLocustRayGizmo(i,p,ex,ez,clearPath);
+  rays.push({vx,vz,clearPath,degrees:angle*180/Math.PI});
  }
- return best;
+ hideUnusedLocustRays(rays.length);
+ return rays;
 }
-/* Deterministic Perlin field for smooth, noise-biased chase steering. */
-function locustNoiseHash(ix,iz){
- const v=Math.sin(ix*127.1+iz*311.7+83.17)*43758.5453123;
- return v-Math.floor(v);
-}
-function locustNoiseGradient(ix,iz,x,z){
- const a=locustNoiseHash(ix,iz)*Math.PI*2;
- return Math.cos(a)*x+Math.sin(a)*z;
-}
-function locustPerlin(x,z){
- const ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz;
- const u=fx*fx*fx*(fx*(fx*6-15)+10),v=fz*fz*fz*(fz*(fz*6-15)+10);
- const a=locustNoiseGradient(ix,iz,fx,fz),b=locustNoiseGradient(ix+1,iz,fx-1,fz);
- const c=locustNoiseGradient(ix,iz+1,fx,fz-1),d=locustNoiseGradient(ix+1,iz+1,fx-1,fz-1);
- return ((a+(b-a)*u)+((c+(d-c)*u)-(a+(b-a)*u))*v)*1.4142;
-}
-let locustNoiseValue=0,locustNoiseTurn=0;
-
 // Optical flow from consecutive low-resolution depth frames; clear() remains the final collision gate.
 const opticalFlowDepthTarget=new THREE.WebGLRenderTarget(48,28,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,format:THREE.RGBAFormat,type:THREE.UnsignedByteType,depthBuffer:true});
 const opticalFlowDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
@@ -167,21 +143,20 @@ function midpointNavigate(dt){
  const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
  if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
  if(dist<.001)return;
- const ud=monster.userData||(monster.userData={}),forward=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist));
- const pick=side=>{let best=null,bestScore=-Infinity;for(let degrees=0;degrees<=165;degrees+=15){
-  const signed=degrees===0?0:degrees*side,yaw=forward+signed*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
-  if(!clear(ex,ez,.48,p.x,p.z))continue;
-  const noise=locustPerlin(ex*.19+clock.elapsedTime*.025,ez*.19-clock.elapsedTime*.025),alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.4+noise*.95-Math.abs(signed)*.0015;
-  if(score>bestScore){bestScore=score;best={vx,vz,noise,degrees:signed}}
+ const ud=monster.userData||(monster.userData={}),rays=locustIndependentRayGuide(p,target.x,target.z);
+ const pick=side=>{let best=null,bestScore=-Infinity;for(const ray of rays){
+  if(!ray.clearPath)continue;
+  if(side>0&&ray.degrees<-.01||side<0&&ray.degrees>.01)continue;
+  const alignment=ray.vx*(dx/dist)+ray.vz*(dz/dist),score=alignment*2.4-Math.abs(ray.degrees)*.0015;
+  if(score>bestScore){bestScore=score;best=ray}
  }return best};
- let side=ud._perlinSide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._perlinSide=side}
- if(!best){document.getElementById('status').textContent='PERLIN · NO CLEAR DIRECTION';anim('run');return}
+ let side=ud._raySide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._raySide=side}
+ if(!best){document.getElementById('status').textContent='RAYS · NO CLEAR DIRECTION';anim('run');return}
  const step=Math.min(7*dt,Math.max(0,dist-.8));if(step<=.0001)return;
  const nx=p.x+best.vx*step,nz=p.z+best.vz*step;
- if(!clear(nx,nz,.48,p.x,p.z)){document.getElementById('status').textContent='PERLIN · STEP BLOCKED';return}
- p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(best.vx,best.vz);
- ud.locustNoiseValue=best.noise;ud.locustNoiseTurn=best.degrees;anim('run');
- document.getElementById('status').textContent='PERLIN STEERING · TURN '+best.degrees+'°';
+ if(!clear(nx,nz,.48,p.x,p.z)){document.getElementById('status').textContent='RAYS · STEP BLOCKED';return}
+ p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(best.vx,best.vz);anim('run');
+ document.getElementById('status').textContent='INDEPENDENT RAY STEERING · TURN '+Math.round(best.degrees)+'°';
 }
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
@@ -192,7 +167,7 @@ function spawn(){if(!monster)return;let done=false;for(let i=0;i<120;i++){const 
 new GLTFLoader().load('./the_locust_with_light.glb',g=>{monster=new THREE.Group();const pivot=new THREE.Group();pivot.rotation.y=Math.PI/2;monster.add(pivot);const model=g.scene;model.scale.setScalar(.9);model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});pivot.add(model);scene.add(monster);mixer=new THREE.AnimationMixer(model);for(const c of g.animations)actions[c.name.toLowerCase()]=mixer.clipAction(c);console.log('Locust clips:',g.animations.map(c=>c.name));anim('run');spawn();document.getElementById('status').textContent='IT IS HUNTING YOU'},undefined,e=>{console.error(e);document.getElementById('status').textContent='MODEL FAILED TO LOAD'});
 function caught(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.5;const dx=player.x-monster.position.x,dz=player.z-monster.position.z;monster.rotation.y=Math.atan2(dx,dz);anim('attack',true);document.getElementById('status').textContent='THE LOCUST CAUGHT YOU'}
 function respawn(){dead=false;const a=Math.random()*Math.PI*2,d=50+Math.random()*35;player.set(monster.position.x+Math.cos(a)*d,1.7,monster.position.z+Math.sin(a)*d);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;spawn();anim('run')}
-addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){locustRayGizmos=!locustRayGizmos;for(const a of locustRayAnchorCache.values())a.line.visible=locustRayGizmos;document.getElementById('status').textContent=locustRayGizmos?'FIXED RAY GIZMOS: ON':'FIXED RAY GIZMOS: OFF'}});
+addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){locustRayGizmos=!locustRayGizmos;for(const line of locustRayLines)line.visible=locustRayGizmos;document.getElementById('status').textContent=locustRayGizmos?'INDEPENDENT RAY GIZMOS: ON':'INDEPENDENT RAY GIZMOS: OFF'}});
 const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3();
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);floor.position.set(player.x,-.12,player.z);streamForestAround(player.x,player.z);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);midpointNavigate(dt);renderer.render(scene,camera)}
 addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat){floorMaskVisible=!floorMaskVisible;if(floorMaskMesh)floorMaskMesh.visible=floorMaskVisible;document.getElementById('status').textContent=floorMaskVisible?'BLUE FLOOR MASK: ON':'BLUE FLOOR MASK: OFF'}});
