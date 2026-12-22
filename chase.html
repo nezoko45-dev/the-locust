@@ -165,6 +165,8 @@ function locustVectorWaypoint(p,target){
 function midpointNavigate(dt){
  if(!monster||dead)return;
  const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
+ // Restore the close-range catch and jumpscare before waypoint steering can stop short.
+ if(dist<=1.35){monster.rotation.y=Math.atan2(dx,dz);caught();return}
  if(dist<.001)return;
  const ud=monster.userData||(monster.userData={}),now=performance.now();
  let waypoint=ud._targetVectorWaypoint;
