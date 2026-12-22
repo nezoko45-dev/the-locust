@@ -158,6 +158,7 @@ function locustVectorWaypoint(p,target){
   const score=align*2.1+progress*.8+face*.25-Math.abs(d-3.5)*.09;
   if(score>bestScore){bestScore=score;best={key,node}}
  }
+ if(g.visited.size>120){const oldest=g.visited.keys().next().value;g.visited.delete(oldest)}
  if(best)return best;
  return null;
 }
