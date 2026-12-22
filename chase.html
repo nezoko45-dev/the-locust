@@ -121,42 +121,78 @@ function opticalFlowDesiredYaw(actor,target,dt){
  ud._opticalFlowRisk=risk;ud._opticalFlowCache={time:now,yaw:yaw};updateOpticalFlowGizmo(actor,target,yaw,risk,Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov*.5))*cam.aspect));return yaw;
 }
 
+function locustVectorDirectionAt(x,z,target){
+ const dx=target.x-x,dz=target.z-z,len=Math.hypot(dx,dz)||1,fx=dx/len,fz=dz/len;
+ let vx=fx*2.4,vz=fz*2.4;
+ // Local obstacle influence: repel from each trunk and choose one target-facing tangent side.
+ for(const o of nearbyObstacles(x,z,7)){
+  const ox=x-o.x,oz=z-o.z,d=Math.hypot(ox,oz)||.001,clearance=d-(o.r||.7);
+  if(clearance>5.8)continue;
+  const nx=ox/d,nz=oz/d,w=THREE.MathUtils.clamp((5.8-clearance)/5.8,0,1);
+  const tx=-nz,tz=nx,side=(tx*fx+tz*fz)>=0?1:-1;
+  vx+=nx*w*2.5+tx*side*w*1.35;vz+=nz*w*2.5+tz*side*w*1.35;
+ }
+ const n=Math.hypot(vx,vz)||1;return {x:vx/n,z:vz/n};
+}
+function locustVectorWaypoint(p,target){
+ const ud=monster.userData||(monster.userData={});let g=ud._targetVectorField;
+ if(!g)g=ud._targetVectorField={cells:new Map(),visited:new Map(),lastX:NaN,lastZ:NaN};
+ const spacing=3.5,cx=Math.floor(p.x/spacing),cz=Math.floor(p.z/spacing);
+ if(cx!==g.lastX||cz!==g.lastZ){
+  for(let ix=-3;ix<=3;ix++)for(let iz=-3;iz<=3;iz++){
+   const gx=cx+ix,gz=cz+iz,key=gx+','+gz;if(!g.cells.has(key))g.cells.set(key,{x:(gx+.5)*spacing,z:(gz+.5)*spacing});
+  }
+  g.lastX=cx;g.lastZ=cz;
+  while(g.cells.size>1100)g.cells.delete(g.cells.keys().next().value);
+ }
+ const dist=Math.hypot(target.x-p.x,target.z-p.z),headingX=Math.sin(monster.rotation.y),headingZ=Math.cos(monster.rotation.y);
+ let best=null,bestScore=-Infinity;
+ for(const [key,node] of g.cells){
+  const dx=node.x-p.x,dz=node.z-p.z,d=Math.hypot(dx,dz);if(d<1.25||d>7.8)continue;
+  if(!clear(node.x,node.z,.48,p.x,p.z))continue;
+  const ux=dx/d,uz=dz/d,face=ux*headingX+uz*headingZ;if(face<-.05)continue;
+  const progress=dist-Math.hypot(target.x-node.x,target.z-node.z);
+  const flow=locustVectorDirectionAt(node.x,node.z,target),align=flow.x*ux+flow.z*uz;
+  if(progress<-.55&&align<.72)continue;
+  const seen=g.visited.get(key);if(seen&&performance.now()-seen<9000)continue;
+  const score=align*2.1+progress*.8+face*.25-Math.abs(d-3.5)*.09;
+  if(score>bestScore){bestScore=score;best={key,node}}
+ }
+ if(best)return best;
+ return null;
+}
 function midpointNavigate(dt){
  if(!monster||dead)return;
- const p=monster.position,dx=player.x-p.x,dz=player.z-p.z,dist=Math.hypot(dx,dz);
+ const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
  if(dist<.001)return;
- const flowYaw=opticalFlowDesiredYaw(monster,player,dt),base=Number.isFinite(flowYaw)?Math.atan2(Math.cos(flowYaw),Math.sin(flowYaw)):Math.atan2(dz,dx),look=Math.min(5.5,Math.max(1.4,dist));
- const near=nearbyObstacles(p.x,p.z,10),pressure=Math.min(1,near.length/7);
- const noiseWeight=.18+pressure*.78;
- let best=null,bestScore=-Infinity,blocked=0;
- for(let deg=-165;deg<=165;deg+=15){
-  const angle=base+deg*Math.PI/180,ux=Math.cos(angle),uz=Math.sin(angle);
-  const nx=p.x+ux*look,nz=p.z+uz*look;
-  if(!clear(nx,nz,.48,p.x,p.z)){blocked++;continue}
-  const alignment=ux*dx/dist+uz*dz/dist;
-  const field=locustPerlin((nx+Math.sin(clock.elapsedTime*.22)*3)*.105,(nz+Math.cos(clock.elapsedTime*.19)*3)*.105);
-  const relative=Number.isFinite(flowYaw)?Math.atan2(Math.sin(angle-(Math.PI/2-flowYaw)),Math.cos(angle-(Math.PI/2-flowYaw))):0,half=THREE.MathUtils.degToRad(43),sector=Math.max(0,Math.min(8,Math.floor((relative/half+1)*4.5))),flowRisk=Number.isFinite(flowYaw)?(monster.userData._opticalFlowRisk?.[sector]||0):0;const score=alignment*2.25+field*noiseWeight-flowRisk*2.1;
-  if(score>bestScore){bestScore=score;best={ux,uz,angle,field,deg}}
+ const ud=monster.userData||(monster.userData={}),now=performance.now();
+ let waypoint=ud._targetVectorWaypoint;
+ if(waypoint&&Math.hypot(waypoint.x-p.x,waypoint.z-p.z)<.72){
+  if(ud._targetVectorKey)ud._targetVectorField?.visited.set(ud._targetVectorKey,now);
+  waypoint=null;ud._targetVectorWaypoint=null;ud._targetVectorKey=null;
  }
- if(!best){
-  document.getElementById('status').textContent='NO CLEAR NOISE DIRECTION · '+near.length+' OBJECTS';
-  return;
+ if(!waypoint){
+  const chosen=locustVectorWaypoint(p,target);
+  if(chosen){waypoint=chosen.node;ud._targetVectorWaypoint=waypoint;ud._targetVectorKey=chosen.key}
  }
- locustNoiseValue=best.field;locustNoiseTurn=best.deg;
- const step=7*dt,nx=p.x+best.ux*step,nz=p.z+best.uz*step;
+ const flow=locustVectorDirectionAt(p.x,p.z,target);
+ let vx=waypoint?waypoint.x-p.x:flow.x,vz=waypoint?waypoint.z-p.z:flow.z,n=Math.hypot(vx,vz)||1;vx/=n;vz/=n;
+ const step=Math.min(7*Math.min(dt,.04),Math.max(.0,dist-.8)),nx=p.x+vx*step,nz=p.z+vz*step;
+ if(step<=.0001)return;
  if(clear(nx,nz,.48,p.x,p.z))p.set(nx,0,nz);
  else{
-  const sx=p.x+best.ux*step*.3,sz=p.z+best.uz*step*.3;
-  if(clear(sx,sz,.48,p.x,p.z))p.set(sx,0,sz);
+  // Keep a single tangent side while blocked; do not blend left/right probes.
+  const tangent=locustVectorDirectionAt(p.x,p.z,target),tx=p.x+tangent.x*step,tz=p.z+tangent.z*step;
+  if(clear(tx,tz,.48,p.x,p.z))p.set(tx,0,tz);
+  else{ud._targetVectorWaypoint=null;ud._targetVectorKey=null}
  }
- const h=Math.atan2(best.ux,best.uz),turn=Math.atan2(Math.sin(h-monster.rotation.y),Math.cos(h-monster.rotation.y));
- monster.rotation.y+=turn*Math.min(1,dt*9);
+ const mx=p.x-(ud._targetVectorPrevX??p.x),mz=p.z-(ud._targetVectorPrevZ??p.z);
+ if(Math.hypot(mx,mz)>.0001)monster.rotation.y=Math.atan2(mx,mz);
+ ud._targetVectorPrevX=p.x;ud._targetVectorPrevZ=p.z;
  anim('run');
- document.getElementById('status').textContent=(pressure>.08?'PERLIN NOISE STEERING':'DIRECT PURSUIT')+' · FIELD '+locustNoiseValue.toFixed(2)+' · TURN '+locustNoiseTurn+'° · '+near.length+' OBJECTS';
- if(Math.hypot(player.x-p.x,player.z-p.z)<1.5)caught();
+ const near=nearbyObstacles(p.x,p.z,8);
+ document.getElementById('status').textContent='TARGET VECTOR FIELD · '+(waypoint?'WAYPOINT FOLLOW':'DIRECT FIELD')+' · '+near.length+' NEARBY OBJECTS';
 }
-streamForestAround(0,0);
-
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
 let yaw=0,pitch=0,locked=false;const overlay=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();renderer.domElement.addEventListener('click',()=>{if(!locked)renderer.domElement.requestPointerLock()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)overlay.style.display='none'});document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0018,-1.2,1.2)}});
