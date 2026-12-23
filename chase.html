@@ -11,6 +11,15 @@ const lamp=new THREE.SpotLight(0xdce8d6,0,38,Math.PI/7,.4,1.4);camera.add(lamp,l
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),new THREE.MeshStandardMaterial({color:0x172019,roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.12;scene.add(floor);
 const obstacles=[],forestChunks=new Map(),CHUNK_SIZE=48,CHUNK_RADIUS=3;let lastChunkX=Infinity,lastChunkZ=Infinity;
 const trunkMat=new THREE.MeshStandardMaterial({color:0x29251d}),leafMat=new THREE.MeshStandardMaterial({color:0x101b14});
+function curlNoise2D(x,z,time,seed=0){
+ const fade=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
+ const hash=(ix,iy,iz)=>{let h=(Math.imul(ix|0,374761393)^Math.imul(iy|0,668265263)^Math.imul(iz|0,1442695041)^Math.imul(seed|0,1274126177))|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/2147483647.5-1};
+ const noise=(a,b,c)=>{const ix=Math.floor(a),iy=Math.floor(b),iz=Math.floor(c),u=fade(a-ix),v=fade(b-iy),w=fade(c-iz);const x00=mix(hash(ix,iy,iz),hash(ix+1,iy,iz),u),x10=mix(hash(ix,iy+1,iz),hash(ix+1,iy+1,iz),u),x01=mix(hash(ix,iy,iz+1),hash(ix+1,iy,iz+1),u),x11=mix(hash(ix,iy+1,iz+1),hash(ix+1,iy+1,iz+1),u);return mix(mix(x00,x10,v),mix(x01,x11,v),w)};
+ const px=x*.115,pz=z*.115,pt=time*.19,eps=.055;
+ const dx=(noise(px+eps,pz,pt)-noise(px-eps,pz,pt))/(2*eps);
+ const dz=(noise(px,pz+eps,pt)-noise(px,pz-eps,pt))/(2*eps);
+ const len=Math.hypot(dx,dz)||1;return {x:dz/len,z:-dx/len};
+}
 function rand(n){const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
 function chunkSeed(cx,cz,i){return (cx*73856093+cz*19349663+i*83492791)>>>0}
 function createForestChunk(cx,cz){const key=cx+','+cz,trees=[],blockers=[],baseX=cx*CHUNK_SIZE,baseZ=cz*CHUNK_SIZE;const count=5+Math.floor(rand(chunkSeed(cx,cz,0))*5);
@@ -139,25 +148,17 @@ function locustVectorWaypoint(p,target){
  return null;
 }
 function midpointNavigate(dt){
- if(!monster||dead)return;
- const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
- if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
- if(dist<.001)return;
- const ud=monster.userData||(monster.userData={}),rays=locustIndependentRayGuide(p,target.x,target.z);
- const pick=side=>{let best=null,bestScore=-Infinity;for(const ray of rays){
-  if(!ray.clearPath)continue;
-  if(side>0&&ray.degrees<-.01||side<0&&ray.degrees>.01)continue;
-  const alignment=ray.vx*(dx/dist)+ray.vz*(dz/dist),score=alignment*2.4-Math.abs(ray.degrees)*.0015;
-  if(score>bestScore){bestScore=score;best=ray}
- }return best};
- let side=ud._raySide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._raySide=side}
- if(!best){document.getElementById('status').textContent='RAYS · NO CLEAR DIRECTION';anim('run');return}
- const step=Math.min(7*dt,Math.max(0,dist-.8));if(step<=.0001)return;
- const nx=p.x+best.vx*step,nz=p.z+best.vz*step;
- if(!clear(nx,nz,.48,p.x,p.z)){document.getElementById('status').textContent='RAYS · STEP BLOCKED';return}
- p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(best.vx,best.vz);anim('run');
- document.getElementById('status').textContent='INDEPENDENT RAY STEERING · TURN '+Math.round(best.degrees)+'°';
-}
+  if(!monster||dead)return;const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
+  if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}if(dist<.001)return;
+  const ud=monster.userData||(monster.userData={});if(!Number.isFinite(ud._curlSeed))ud._curlSeed=Math.random()*10000;
+  const flow=curlNoise2D(p.x,p.z,clock.elapsedTime,ud._curlSeed),fx=dx/dist,fz=dz/dist;let side=ud._curlSide||((fx*flow.z-fz*flow.x)>=0?1:-1);
+  const dir=s=>{let x=fx+flow.x*.95*s,z=fz+flow.z*.95*s,n=Math.hypot(x,z)||1;return {x:x/n,z:z/n}};
+  let v=dir(side),step=Math.min(7*dt,Math.max(0,dist-.8));if(step<=.0001)return;
+  const look=Math.max(step,1.35);
+  if(!clear(p.x+v.x*look,p.z+v.z*look,.48,p.x,p.z)){side=-side;v=dir(side);if(!clear(p.x+v.x*look,p.z+v.z*look,.48,p.x,p.z)){document.getElementById('status').textContent='CURL COLLISION HOLD';anim('run');return}}
+  ud._curlSide=side;const nx=p.x+v.x*step,nz=p.z+v.z*step;if(!clear(nx,nz,.48,p.x,p.z))return;
+  p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(v.x,v.z);anim('run');document.getElementById('status').textContent='CURL-NOISE STEERING';
+ }
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
 let yaw=0,pitch=0,locked=false;const overlay=document.getElementById('start');document.getElementById('begin').onclick=()=>renderer.domElement.requestPointerLock();renderer.domElement.addEventListener('click',()=>{if(!locked)renderer.domElement.requestPointerLock()});document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;if(locked)overlay.style.display='none'});document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0018,-1.2,1.2)}});
