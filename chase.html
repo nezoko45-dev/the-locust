@@ -113,6 +113,25 @@ function locustVectorWaypoint(p,target){
  if(best)return best;
  return null;
 }
+
+let perlinGizmosEnabled=false;
+const perlinGizmoArrows=new Map();
+function updatePerlinGizmo(actor,vx,vz){
+ if(!actor?.position||!Number.isFinite(vx)||!Number.isFinite(vz))return;
+ let arrow=perlinGizmoArrows.get(actor);
+ if(!arrow){
+  arrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(),4,0x55f5ff,.8,.38);
+  arrow.renderOrder=30;arrow.line.material.depthTest=false;arrow.cone.material.depthTest=false;scene.add(arrow);perlinGizmoArrows.set(actor,arrow);
+ }
+ arrow.position.set(actor.position.x,actor.position.y+.48,actor.position.z);
+ arrow.setDirection(new THREE.Vector3(vx,0,vz).normalize());arrow.setLength(4,.8,.38);arrow.visible=perlinGizmosEnabled;
+}
+function togglePerlinGizmos(){
+ perlinGizmosEnabled=!perlinGizmosEnabled;
+ for(const arrow of perlinGizmoArrows.values())arrow.visible=perlinGizmosEnabled;
+}
+
+addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){togglePerlinGizmos();e.stopPropagation()}});
 function midpointNavigate(dt){
  if(!monster||dead)return;
  const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
@@ -131,7 +150,7 @@ function midpointNavigate(dt){
  const nx=p.x+best.vx*step,nz=p.z+best.vz*step;
  if(!clear(nx,nz,.48,p.x,p.z)){document.getElementById('status').textContent='PERLIN · STEP BLOCKED';return}
  p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(best.vx,best.vz);
- ud.locustNoiseValue=best.noise;ud.locustNoiseTurn=best.degrees;anim('run');
+ ud.locustNoiseValue=best.noise;ud.locustNoiseTurn=best.degrees;updatePerlinGizmo(monster,best.vx,best.vz);anim('run');
  document.getElementById('status').textContent='PERLIN STEERING · TURN '+best.degrees+'°';
 }
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
