@@ -35,11 +35,11 @@ function updateLocustRayGizmo(index,p,x,z,clearPath){
  let line=locustRayLines[index];
  if(!line){
   const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
-  const material=new THREE.LineBasicMaterial({color:0x35ff8a,transparent:true,opacity:.9,depthTest:true});
-  line=new THREE.Line(geometry,material);line.frustumCulled=false;line.visible=locustRayGizmos;
+  const material=new THREE.LineBasicMaterial({color:0x35ff8a,transparent:true,opacity:1,depthTest:false});
+  line=new THREE.Line(geometry,material);line.frustumCulled=false;line.renderOrder=1000;line.visible=locustRayGizmos;
   scene.add(line);locustRayLines[index]=line;
  }
- line.geometry.setFromPoints([new THREE.Vector3(p.x,.48,p.z),new THREE.Vector3(x,.48,z)]);
+ line.geometry.setFromPoints([new THREE.Vector3(p.x,.9,p.z),new THREE.Vector3(x,.9,z)]);
  line.material.color.setHex(clearPath?0x35ff8a:0xff4055);
  line.visible=locustRayGizmos;
 }
@@ -81,7 +81,7 @@ function updateOpticalFlowGizmo(actor,target,yaw,risk,halfFov){
  put(9,yaw,[.05,1,1]);put(10,Math.atan2(target.x-p.x,target.z-p.z),[.15,.42,1]);
  pa.needsUpdate=true;ca.needsUpdate=true;gizmo.geometry.setDrawRange(0,22);gizmo.lines.visible=opticalFlowGizmosEnabled;
 }
-document.addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){e.stopImmediatePropagation();opticalFlowGizmosEnabled=!opticalFlowGizmosEnabled;for(const actor of opticalFlowGizmoActors){const g=actor.userData?._opticalFlowGizmo;if(g)g.lines.visible=opticalFlowGizmosEnabled}}});
+// Legacy optical-flow gizmos do not own the G key; G is reserved for independent ray gizmos.
 
 function opticalFlowDesiredYaw(actor,target,dt){
  if(!actor?.position||!target)return null;const ud=actor.userData||(actor.userData={}),now=performance.now()/1000;if(ud._opticalFlowCache&&now-ud._opticalFlowCache.time<.2)return ud._opticalFlowCache.yaw;
