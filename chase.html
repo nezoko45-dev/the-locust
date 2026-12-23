@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Locust — New Chase Page</title><style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e4eee2;font-family:Arial}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:22px;letter-spacing:.2em;font-weight:bold;text-shadow:0 2px 8px #000}#status{position:absolute;right:22px;top:22px;font-size:11px;letter-spacing:.14em;text-shadow:0 2px 8px #000}#hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.1em;white-space:nowrap;text-shadow:0 2px 8px #000}#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:white}#start{position:fixed;inset:0;z-index:4;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#17231b,#020403 75%)}#panel{padding:30px}h1{font:normal clamp(38px,8vw,68px) Georgia;letter-spacing:.2em;margin:0 0 12px}p{font:13px/1.8 Arial;color:#aebcae}button{padding:13px 28px;margin:16px;background:#14251a;border:1px solid #9eb59c;color:white;letter-spacing:.16em;cursor:pointer}</style></head><body>
-<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · G RAY GIZMOS · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with independently moving obstacle-ray steering.<br>Each ray scans its own direction; clear rays guide the Locust around trees.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
+<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with independently moving obstacle-ray steering.<br>Each ray scans its own direction; clear rays guide the Locust around trees.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -38,34 +38,6 @@ function addObstacle(o){const k=obstacleKey(o.x,o.z);if(!obstacleBuckets.has(k))
 function removeObstacle(o){const k=obstacleKey(o.x,o.z),set=obstacleBuckets.get(k);if(set){set.delete(o);if(!set.size)obstacleBuckets.delete(k)}}
 function nearbyObstacles(x,z,r){const out=[],x0=Math.floor((x-r)/RAY_CELL),x1=Math.floor((x+r)/RAY_CELL),z0=Math.floor((z-r)/RAY_CELL),z1=Math.floor((z+r)/RAY_CELL),rr=r*r;for(let ix=x0;ix<=x1;ix++)for(let iz=z0;iz<=z1;iz++)for(const o of obstacleBuckets.get(ix+','+iz)||[]){const dx=o.x-x,dz=o.z-z;if(dx*dx+dz*dz<rr)out.push(o)}return out}
 /* Independently moving obstacle rays. Each ray has its own phase and frequency. */
-let locustRayGizmos=false;
-const locustRayLines=[];
-function updateLocustRayGizmo(index,p,x,z,clearPath){
- let line=locustRayLines[index];
- if(!line){
-  const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
-  const material=new THREE.LineBasicMaterial({color:0x35ff8a,transparent:true,opacity:1,depthTest:false});
-  line=new THREE.Line(geometry,material);line.frustumCulled=false;line.renderOrder=1000;line.visible=locustRayGizmos;
-  scene.add(line);locustRayLines[index]=line;
- }
- line.geometry.setFromPoints([new THREE.Vector3(p.x,.9,p.z),new THREE.Vector3(x,.9,z)]);
- line.material.color.setHex(clearPath?0x35ff8a:0xff4055);
- line.visible=locustRayGizmos;
-}
-function hideUnusedLocustRays(count){for(let i=count;i<locustRayLines.length;i++)locustRayLines[i].visible=false}
-function locustIndependentRayGuide(p,targetX,targetZ){
- const dx=targetX-p.x,dz=targetZ-p.z,dist=Math.hypot(dx,dz)||1,forward=Math.atan2(dx,dz),look=Math.min(5.8,Math.max(3,dist)),time=clock.elapsedTime;
- const rays=[];
- for(let i=0;i<17;i++){
-  const base=(i-8)*18.75*Math.PI/180;
-  const wobble=Math.sin(time*(.62+(i%5)*.11)+i*2.399)*.13+Math.sin(time*(.37+(i%4)*.09)+i*1.713)*.075;
-  const angle=base+wobble,yaw=forward+angle,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look,clearPath=clear(ex,ez,.48,p.x,p.z);
-  updateLocustRayGizmo(i,p,ex,ez,clearPath);
-  rays.push({vx,vz,clearPath,degrees:angle*180/Math.PI});
- }
- hideUnusedLocustRays(rays.length);
- return rays;
-}
 // Optical flow from consecutive low-resolution depth frames; clear() remains the final collision gate.
 const opticalFlowDepthTarget=new THREE.WebGLRenderTarget(48,28,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,format:THREE.RGBAFormat,type:THREE.UnsignedByteType,depthBuffer:true});
 const opticalFlowDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
@@ -168,7 +140,6 @@ function spawn(){if(!monster)return;let done=false;for(let i=0;i<120;i++){const 
 new GLTFLoader().load('./the_locust_with_light.glb',g=>{monster=new THREE.Group();const pivot=new THREE.Group();pivot.rotation.y=Math.PI/2;monster.add(pivot);const model=g.scene;model.scale.setScalar(.9);model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false}});pivot.add(model);scene.add(monster);mixer=new THREE.AnimationMixer(model);for(const c of g.animations)actions[c.name.toLowerCase()]=mixer.clipAction(c);console.log('Locust clips:',g.animations.map(c=>c.name));anim('run');spawn();document.getElementById('status').textContent='IT IS HUNTING YOU'},undefined,e=>{console.error(e);document.getElementById('status').textContent='MODEL FAILED TO LOAD'});
 function caught(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.5;const dx=player.x-monster.position.x,dz=player.z-monster.position.z;monster.rotation.y=Math.atan2(dx,dz);anim('attack',true);document.getElementById('status').textContent='THE LOCUST CAUGHT YOU'}
 function respawn(){dead=false;const a=Math.random()*Math.PI*2,d=50+Math.random()*35;player.set(monster.position.x+Math.cos(a)*d,1.7,monster.position.z+Math.sin(a)*d);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;spawn();anim('run')}
-addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){locustRayGizmos=!locustRayGizmos;for(const line of locustRayLines)line.visible=locustRayGizmos;document.getElementById('status').textContent=locustRayGizmos?'INDEPENDENT RAY GIZMOS: ON':'INDEPENDENT RAY GIZMOS: OFF'}});
 const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3();
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);floor.position.set(player.x,-.12,player.z);streamForestAround(player.x,player.z);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);midpointNavigate(dt);renderer.render(scene,camera)}
 addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat){floorMaskVisible=!floorMaskVisible;if(floorMaskMesh)floorMaskMesh.visible=floorMaskVisible;document.getElementById('status').textContent=floorMaskVisible?'BLUE FLOOR MASK: ON':'BLUE FLOOR MASK: OFF'}});
