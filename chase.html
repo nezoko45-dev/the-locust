@@ -153,10 +153,9 @@ function midpointNavigate(dt){
  const desired={x:remember.x+tangent.x*.85,z:remember.z+tangent.z*.85},dl=Math.hypot(desired.x,desired.z)||1;desired.x/=dl;desired.z/=dl;let best=null;
  for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=desired.x*c-desired.z*sn,vz=desired.x*sn+desired.z*c;if(!clear(p.x+vx*step,p.z+vz*step,.48,p.x,p.z))continue;const score=(vx*remember.x+vz*remember.z)*1.25+(vx*tangent.x+vz*tangent.z)*.9+(vx*repulsion.x+vz*repulsion.z)*.35-i*.00001;if(!best||score>best.score)best={x:vx,z:vz,score}}
  if(!best){
-  const slid=locustSlideMove(p,remember.x*step,remember.z*step,.48);
+  const beforeX=p.x,beforeZ=p.z,slid=locustSlideMove(p,remember.x*step,remember.z*step,.48);
   if(!slid){document.getElementById('status').textContent='STEERMEMORY: HARD BLOCK';anim('run');return}
-  const sx=p.x-(p.x-remember.x*step),sz=p.z-(p.z-remember.z*step);
-  const actual=Math.hypot(sx,sz)||1;monster.rotation.y=Math.atan2(sx/actual,sz/actual);
+  const sx=p.x-beforeX,sz=p.z-beforeZ,actual=Math.hypot(sx,sz)||1;monster.rotation.y=Math.atan2(sx/actual,sz/actual);
   ud.locustSteeringMode='COLLIDER_SURFACE_SLIDE';updatePerlinGizmo(monster,sx/actual,sz/actual);anim('run');
   document.getElementById('status').textContent='COLLIDER SURFACE SLIDE';return
  }
