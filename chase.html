@@ -284,7 +284,7 @@ function midpointNavigate(dt){
  const ud=monster.userData||(monster.userData={}),d=locustBranchRaySteer(monster,target.x,target.z,.48),limit=Math.min(Math.max(0,dist-.8),d.waypointDistance||Infinity),move=locustVelocityDisplacement(monster,d.x,d.z,7,fd,Math.max(.12,limit)),travel=Math.hypot(move.x,move.z);if(travel<=.0001)return;
  const bx=p.x,bz=p.z,collided=!clear(p.x+move.x,p.z+move.z,.48,p.x,p.z);let moved=locustSlideMove(p,move.x,move.z,.48),ax=p.x-bx,az=p.z-bz,actual=Math.hypot(ax,az);
  if(!moved||actual<.003){ud._npcMoveVelocity={x:0,z:0};ud._obstacleTangentLock=null;ud._sphereEdgeLock=null;let best=null,scoreBest=-Infinity,step=Math.max(.12,Math.min(7*fd,.32));for(let i=0;i<48;i++){const a=i*Math.PI*2/48,vx=Math.cos(a),vz=Math.sin(a),ex=p.x+vx*step,ez=p.z+vz*step;if(!clear(ex,ez,.48,p.x,p.z))continue;let clearance=3;for(const o of nearbyObstacles(ex,ez,3))clearance=Math.min(clearance,Math.max(0,Math.hypot(ex-o.x,ez-o.z)-.48-(o.r||.7)));const score=vx*dx/dist+Math.min(clearance,1)*.22;if(score>scoreBest){scoreBest=score;best={x:vx,z:vz}}}if(best){moved=locustSlideMove(p,best.x*step,best.z*step,.48);ax=p.x-bx;az=p.z-bz;actual=Math.hypot(ax,az)}}
- if(!moved||actual<.002){ud.locustSteeringMode='STUCK_RECOVERY';return}ud.locustSteeringMode=d.branch?'SOUND_TANGENT_COLLISION':'VELOCITY_COLLISION';ud.collisionResolved=collided;monster.rotation.y=Math.atan2(ax,az);updateTangentGizmo(monster,ax/(actual||1),az/(actual||1));anim('run');document.getElementById('status').textContent=d.branch?'SOUND/TANGENT + COLLISION':'VELOCITY + COLLISION';
+ if(!moved||actual<.002){ud.locustSteeringMode='STUCK_RECOVERY';return}npcHardSnapPositionToTrail(monster,.55);ud.locustSteeringMode=d.branch?'SOUND_TANGENT_COLLISION':'VELOCITY_COLLISION';ud.collisionResolved=collided;monster.rotation.y=Math.atan2(ax,az);updateTangentGizmo(monster,ax/(actual||1),az/(actual||1));anim('run');document.getElementById('status').textContent=d.branch?'SOUND/TANGENT + COLLISION':'VELOCITY + COLLISION';
 }
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 function locustSlideMove(position,dx,dz,r){
@@ -443,6 +443,25 @@ function perlinSteer(root,targetX,targetZ,radius,hits){
 }
 function directTargetSteer(root,targetX,targetZ,radius,hits){return npcContinuousTrailSteer(root,targetX,targetZ,perlinSteer(root,targetX,targetZ,radius,hits));}
 
+
+function npcHardSnapPositionToTrail(root,maxOffset=.55){
+ const p=root?.position,points=root?.userData?._continuousGroundTrail?.points;
+ if(!p||!points||points.length<2)return false;
+ let best=null,bestD=Infinity;
+ for(let i=0;i<points.length-1;i++){
+  const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,ll=dx*dx+dz*dz;
+  if(ll<1e-8)continue;
+  const t=THREE.MathUtils.clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/ll,0,1);
+  const x=a.x+dx*t,z=a.z+dz*t,d=Math.hypot(p.x-x,p.z-z);
+  if(d<bestD){bestD=d;best={x,z}}
+ }
+ if(!best||bestD>maxOffset)return false;
+ // Hard positional correction: the NPC's ground-plane center is placed
+ // directly on the closest point of its own trail after collision movement.
+ p.x=best.x;p.z=best.z;
+ root.userData._trailSnapOffset=bestD;
+ return true;
+}
 function npcContinuousTrailSteer(root,targetX,targetZ,base){
  const p=root?.position,ud=root?.userData||(root&&(root.userData={}));
  if(!p||!ud||!Number.isFinite(targetX)||!Number.isFinite(targetZ))return base;
