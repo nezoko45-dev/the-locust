@@ -146,8 +146,9 @@ function midpointNavigate(dt){
   if(clearance>=7.2)continue;
   const nx=ox/d,nz=oz/d,w=THREE.MathUtils.clamp((7.2-clearance)/6.4,0,1);
   const tx=-nz,tz=nx,side=(tx*goalX+tz*goalZ)>=0?1:-1;
-  vx+=nx*w*3.1+tx*side*w*1.7;
-  vz+=nz*w*3.1+tz*side*w*1.7;
+  const strength=w*w*4.8;
+  vx+=nx*strength+tx*side*w*2.15;
+  vz+=nz*strength+tz*side*w*2.15;
  }
  const fieldLen=Math.hypot(vx,vz)||1;vx/=fieldLen;vz/=fieldLen;
  const oldX=Number.isFinite(ud._ofsHeadingX)?ud._ofsHeadingX:Math.sin(monster.rotation.y);
