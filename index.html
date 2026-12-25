@@ -389,7 +389,7 @@ function updateMonster(dt,t){
   monster.rotation.y+=turnDelta*Math.min(1,Math.max(0,dt)*9);
   const recoveryPoint=monster.userData?.navigationRecoveryTarget;
   const recoveryDistance=recoveringOffMask&&recoveryPoint?Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ):navDist;
-  const candidateMemory=monster.userData?.locustCandidateMemory,candidateDistance=candidateMemory?Math.hypot(candidateMemory.x-oldX,candidateMemory.z-oldZ):Infinity;const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-.12),candidateDistance);
+  const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-.12));
   if(step>0){
    // A heading is accepted only after joined-mask geometry validation at its movement point.
    const base=flowPreferred;
