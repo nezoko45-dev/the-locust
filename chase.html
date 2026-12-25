@@ -132,26 +132,47 @@ function togglePerlinGizmos(){
 }
 
 addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){togglePerlinGizmos();e.stopPropagation()}});
+/* Object-Field Steering: use forest-object footprints, repulsion, tangent flow, and collision-checked movement. */
 function midpointNavigate(dt){
  if(!monster||dead)return;
  const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
  if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
  if(dist<.001)return;
- const ud=monster.userData||(monster.userData={}),forward=Math.atan2(dx,dz),look=Math.min(5.5,Math.max(2.8,dist));
- const pick=side=>{let best=null,bestScore=-Infinity;for(let degrees=0;degrees<=165;degrees+=15){
-  const signed=degrees===0?0:degrees*side,yaw=forward+signed*Math.PI/180,vx=Math.sin(yaw),vz=Math.cos(yaw),ex=p.x+vx*look,ez=p.z+vz*look;
+ const ud=monster.userData||(monster.userData={}),goalX=dx/dist,goalZ=dz/dist;
+ let vx=goalX*2.8,vz=goalZ*2.8;
+ const influence=nearbyObstacles(p.x,p.z,8.2);
+ for(const o of influence){
+  const ox=p.x-o.x,oz=p.z-o.z,d=Math.hypot(ox,oz)||.001,clearance=d-(o.r||.7);
+  if(clearance>=7.2)continue;
+  const nx=ox/d,nz=oz/d,w=THREE.MathUtils.clamp((7.2-clearance)/6.4,0,1);
+  const tx=-nz,tz=nx,side=(tx*goalX+tz*goalZ)>=0?1:-1;
+  vx+=nx*w*3.1+tx*side*w*1.7;
+  vz+=nz*w*3.1+tz*side*w*1.7;
+ }
+ const fieldLen=Math.hypot(vx,vz)||1;vx/=fieldLen;vz/=fieldLen;
+ const oldX=Number.isFinite(ud._ofsHeadingX)?ud._ofsHeadingX:Math.sin(monster.rotation.y);
+ const oldZ=Number.isFinite(ud._ofsHeadingZ)?ud._ofsHeadingZ:Math.cos(monster.rotation.y);
+ let best=null,bestScore=-Infinity;
+ for(let degrees=-75;degrees<=75;degrees+=10){
+  const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+  const cx=vx*c-vz*s,cz=vx*s+vz*c;
+  const look=Math.min(5.2,Math.max(2.8,dist)),ex=p.x+cx*look,ez=p.z+cz*look;
   if(!clear(ex,ez,.48,p.x,p.z))continue;
-  const noise=locustPerlin(ex*.19+clock.elapsedTime*.025,ez*.19-clock.elapsedTime*.025),alignment=vx*(dx/dist)+vz*(dz/dist),score=alignment*2.4+noise*.95-Math.abs(signed)*.0015;
-  if(score>bestScore){bestScore=score;best={vx,vz,noise,degrees:signed}}
- }return best};
- let side=ud._perlinSide||1,best=pick(side);if(!best){side=-side;best=pick(side);if(best)ud._perlinSide=side}
- if(!best){document.getElementById('status').textContent='PERLIN · NO CLEAR DIRECTION';anim('run');return}
+  const goalAlign=cx*goalX+cz*goalZ,fieldAlign=cx*vx+cz*vz,inertia=cx*oldX+cz*oldZ;
+  const score=goalAlign*1.65+fieldAlign*1.25+inertia*.42-Math.abs(degrees)*.0018;
+  if(score>bestScore){bestScore=score;best={x:cx,z:cz,degrees}}
+ }
+ if(!best){
+  document.getElementById('status').textContent='OBJECT-FIELD · BLOCKED';
+  anim('run');return;
+ }
  const step=Math.min(7*dt,Math.max(0,dist-.8));if(step<=.0001)return;
- const nx=p.x+best.vx*step,nz=p.z+best.vz*step;
- if(!clear(nx,nz,.48,p.x,p.z)){document.getElementById('status').textContent='PERLIN · STEP BLOCKED';return}
- p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(best.vx,best.vz);
- ud.locustNoiseValue=best.noise;ud.locustNoiseTurn=best.degrees;updatePerlinGizmo(monster,best.vx,best.vz);anim('run');
- document.getElementById('status').textContent='PERLIN STEERING · TURN '+best.degrees+'°';
+ const nx=p.x+best.x*step,nz=p.z+best.z*step;
+ if(!clear(nx,nz,.48,p.x,p.z)){document.getElementById('status').textContent='OBJECT-FIELD · STEP BLOCKED';return}
+ p.x=nx;p.z=nz;monster.rotation.y=Math.atan2(best.x,best.z);
+ ud._ofsHeadingX=best.x;ud._ofsHeadingZ=best.z;ud.locustSteeringMode='OBJECT_FIELD_STEERING';
+ updatePerlinGizmo(monster,best.x,best.z);anim('run');
+ document.getElementById('status').textContent='OBJECT-FIELD STEERING · TURN '+best.degrees+'°';
 }
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
