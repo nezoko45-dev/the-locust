@@ -208,6 +208,16 @@ function locustNearestMaskPosition(x,z,level=0,maxDistance=8){
  const hit=locustMaskPointAt(x,z,level,maxDistance);return hit?{x:hit.point.x,y:hit.point.y,z:hit.point.z,distance:hit.distance}:null;
 }
 function locustFloorMaskRayHit(x,z,actor){return locustMaskPointAt(x,z,actor?.position?.y||0)?.point||null;}
+const locustFloorRaycaster=new THREE.Raycaster();
+function locustSnapMonsterToBlueMesh(){
+ if(!monster||!locustJoinedFloorMask)return false;
+ locustFloorRaycaster.set(new THREE.Vector3(monster.position.x,30,monster.position.z),new THREE.Vector3(0,-1,0));
+ const hit=locustFloorRaycaster.intersectObject(locustJoinedFloorMask,false)[0];
+ if(!hit)return false;
+ monster.position.y=hit.point.y;
+ monster.userData.lastFloorRayHit={x:hit.point.x,y:hit.point.y,z:hit.point.z};
+ return true;
+}
 function locustFloorMaskTangentYaw(actor,targetYaw){
  const offsets=[28,48,70,95,125,155,180];
  const state=actor.userData.tangentLock||(actor.userData.tangentLock={side:1,index:0,lockedYaw:null,hasBeenOffMask:false});
@@ -409,6 +419,7 @@ function updateMonster(dt,t){
    monsterStuckTime=0;monster.userData.navigationMode='geometry-no-valid-floor-direction';
   }
  }
+ locustSnapMonsterToBlueMesh();
  if(mixer)mixer.update(dt);
  if(locustAnimatedRoot){locustAnimatedRoot.position.set(0,0,0);locustAnimatedRoot.rotation.set(0,0,0)}
  if(!playerDead)document.getElementById('status').textContent='IT IS CHARGING';
