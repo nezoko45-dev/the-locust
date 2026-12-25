@@ -149,10 +149,22 @@ function pointSegmentDistanceSq(px,pz,o){const dx=o.bx-o.ax,dz=o.bz-o.az,len=dx*
 function nearbyObstacles(x,z,range){const r2=range*range;return worldObstacles.filter(o=>{const px=THREE.MathUtils.clamp(x,Math.min(o.ax,o.bx),Math.max(o.ax,o.bx)),pz=THREE.MathUtils.clamp(z,Math.min(o.az,o.bz),Math.max(o.az,o.bz));return (px-x)*(px-x)+(pz-z)*(pz-z)<=r2})}
 function bodyClear(x,z,radius,bodyHeight,fromX=x,fromZ=z){const midX=(x+fromX)*.5,midZ=(z+fromZ)*.5,reach=Math.hypot(x-fromX,z-fromZ)*.5+radius+2,near=nearbyObstacles(midX,midZ,reach),travel=Math.hypot(x-fromX,z-fromZ),steps=Math.max(1,Math.ceil(travel/.35));for(let i=0;i<=steps;i++){const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t;for(const o of near){if(o.yMin>bodyHeight||o.yMax<.05)continue;const r=radius+o.r;if(pointSegmentDistanceSq(px,pz,o)<r*r)return false}}return true}
 function monsterMoveClear(x,z,radius,bodyHeight,fromX,fromZ){
- const midX=(x+fromX)*.5,midZ=(z+fromZ)*.5,reach=Math.hypot(x-fromX,z-fromZ)*.5+radius+2,near=nearbyObstacles(midX,midZ,reach),travel=Math.hypot(x-fromX,z-fromZ),steps=Math.max(1,Math.ceil(travel/.2));
- for(const o of near){if(o.yMin>bodyHeight||o.yMax<.05)continue;const limit=radius+o.r,startD=pointSegmentDistanceSq(fromX,fromZ,o),startInside=startD<limit*limit;let previous=startD;
-  for(let i=1;i<=steps;i++){const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t,d=pointSegmentDistanceSq(px,pz,o);if(startInside){if(d+0.0004<previous)return false;previous=d}else if(d<limit*limit)return false}
- }return true
+ const midX=(x+fromX)*.5,midZ=(z+fromZ)*.5,reach=Math.hypot(x-fromX,z-fromZ)*.5+radius+2,near=nearbyObstacles(midX,midZ,reach),travel=Math.hypot(x-fromX,z-fromZ),steps=Math.max(1,Math.ceil(travel/.12));
+ for(const o of near){
+  if(o.yMin>bodyHeight||o.yMax<.05)continue;
+  const limit=radius+o.r,limitSq=limit*limit,startD=pointSegmentDistanceSq(fromX,fromZ,o),startInside=startD<limitSq;
+  let previous=startD,exited=false;
+  for(let i=1;i<=steps;i++){
+   const t=i/steps,px=fromX+(x-fromX)*t,pz=fromZ+(z-fromZ)*t,d=pointSegmentDistanceSq(px,pz,o);
+   if(startInside&&!exited){
+    // Existing overlap is recoverable: distance from the obstacle segment
+    // must increase at every sample until the NPC clears its full radius.
+    if(d+0.0004<previous)return false;
+    previous=d;if(d>=limitSq)exited=true;
+   }else if(d<limitSq)return false;
+  }
+ }
+ return true;
 }
 
 function locustSteeringLine(ud,key,color){
