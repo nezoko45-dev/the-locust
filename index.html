@@ -397,9 +397,9 @@ function updateMonster(dt,t){
    const tryHeading=(heading,scales)=>{
     for(const scale of scales){
      const attempt=step*scale,nx=oldX+Math.sin(heading)*attempt,nz=oldZ+Math.cos(heading)*attempt;
-     const clearAt=(tx,tz)=>recoveringOffMask
+     const clearAt=(tx,tz)=>bodyClear(tx,tz,.82,2.8,oldX,oldZ)&& (recoveringOffMask
       ?(!recoveryPoint||Math.hypot(recoveryPoint.x-tx,recoveryPoint.z-tz)<Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ))
-      :(locustMaskTargetRayClear(oldX,oldZ,tx,tz,monster.position.y||0)&&bodyClear(tx,tz,.82,2.8,oldX,oldZ));
+      :locustMaskTargetRayClear(oldX,oldZ,tx,tz,monster.position.y||0));
      if(clearAt(nx,nz)){moveYaw=heading;moveStep=attempt;moved=true;return true;}
      // If the diagonal sweep is blocked, validate X-only and Z-only slides.
      const xClear=Math.abs(Math.sin(heading)*attempt)>.00001&&clearAt(nx,oldZ);
