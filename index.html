@@ -405,12 +405,20 @@ function updateMonster(dt,t){
      const xClear=Math.abs(Math.sin(heading)*attempt)>.00001&&clearAt(nx,oldZ);
      const zClear=Math.abs(Math.cos(heading)*attempt)>.00001&&clearAt(oldX,nz);
      if(xClear||zClear){
-      const xProgress=xClear?Math.abs(Math.sin(heading)):0,zProgress=zClear?Math.abs(Math.cos(heading)):0;
-      if(xProgress>=zProgress){moveYaw=Math.atan2(nx-oldX,0);moveStep=Math.abs(nx-oldX);moved=true}
-      else{moveYaw=Math.atan2(0,nz-oldZ);moveStep=Math.abs(nz-oldZ);moved=true}
-      // Preserve the exact axis-aligned endpoint for the commit below.
-      monster.userData.axisSlidePoint=xProgress>=zProgress?{x:nx,z:oldZ}:{x:oldX,z:nz};
-      return true;
+      const xProgress=xClear?Math.abs(nx-oldX):0,zProgress=zClear?Math.abs(nz-oldZ):0;
+      const tryOrder=(xFirst)=>{
+       let ax=oldX,az=oldZ,changed=false;
+       if(xFirst&&xClear){ax=nx;changed=true;if(zClear&&clearAt(ax,nz)){az=nz;changed=true}}
+       else if(!xFirst&&zClear){az=nz;changed=true;if(xClear&&clearAt(nx,az)){ax=nx;changed=true}}
+       if(!changed&&xClear){ax=nx;changed=true}
+       if(!changed&&zClear){az=nz;changed=true}
+       return changed?{x:ax,z:az}:null;
+      };
+      const result=tryOrder(xProgress>=zProgress)||tryOrder(xProgress<zProgress);
+      if(result&&Math.hypot(result.x-oldX,result.z-oldZ)>.0001){
+       const vx=result.x-oldX,vz=result.z-oldZ;moveYaw=Math.atan2(vx,vz);moveStep=Math.hypot(vx,vz);moved=true;
+       monster.userData.axisSlidePoint=result;return true;
+      }
      }
     }
     return false;
