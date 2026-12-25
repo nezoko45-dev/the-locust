@@ -172,22 +172,34 @@ function midpointNavigate(dt){
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 function locustSlideMove(position,dx,dz,r){
  let x=position.x,z=position.z,rx=dx,rz=dz,moved=false;
- for(let pass=0;pass<3;pass++){
-  const length=Math.hypot(rx,rz);if(length<.0001)break;
-  if(clear(x+rx,z+rz,r,x,z)){x+=rx;z+=rz;moved=true;break}
-  let lo=0,hi=1;
-  for(let i=0;i<14;i++){const mid=(lo+hi)*.5;if(clear(x+rx*mid,z+rz*mid,r,x,z))lo=mid;else hi=mid}
-  const advance=Math.max(0,lo-Math.min(.015/length,.08));
-  x+=rx*advance;z+=rz*advance;moved=moved||advance>0;
-  const cx=x+rx*(1-advance),cz=z+rz*(1-advance),near=nearbyObstacles(cx,cz,r+length+3);
-  let nx=0,nz=0,best=Infinity;
+ const skin=.012;
+ // Continuous circle-vs-circle sweep. Resolve earliest impact, then keep the
+ // tangential part of the requested motion instead of stopping at the tree.
+ for(let pass=0;pass<5;pass++){
+  const len=Math.hypot(rx,rz);if(len<.0001)break;
+  const near=nearbyObstacles(x+rx*.5,z+rz*.5,len+r+4);
+  let earliest=1,hitX=0,hitZ=0;
   for(const o of near){
-   const ax=cx-o.x,az=cz-o.z,d=Math.hypot(ax,az),gap=Math.abs(d-(r+o.r));
-   if(gap<best){best=gap;if(d>.00001){nx=ax/d;nz=az/d}else{const m=Math.hypot(rx,rz)||1;nx=-rx/m;nz=-rz/m}}
+   const rr=r+(o.r||.7);
+   let ox=x-o.x,oz=z-o.z,d=Math.hypot(ox,oz);
+   if(d<rr){
+    const nx=d>.0001?ox/d:-(rx/(len||1)),nz=d>.0001?oz/d:-(rz/(len||1));
+    x+=nx*(rr-d+skin);z+=nz*(rr-d+skin);moved=true;
+    ox=x-o.x;oz=z-o.z;d=Math.hypot(ox,oz);
+   }
+   const c=ox*ox+oz*oz-rr*rr,aa=rx*rx+rz*rz,bb=2*(ox*rx+oz*rz),disc=bb*bb-4*aa*c;
+   if(aa<1e-10||disc<0)continue;
+   const t=(-bb-Math.sqrt(disc))/(2*aa);
+   if(t<0||t>earliest||t>1)continue;
+   const cx=ox+rx*t,cz=oz+rz*t,n=Math.hypot(cx,cz)||1,nx=cx/n,nz=cz/n;
+   if(rx*nx+rz*nz>=0)continue;
+   earliest=t;hitX=nx;hitZ=nz;
   }
-  if(best===Infinity)break;
-  const leftX=rx*(1-advance),leftZ=rz*(1-advance),into=leftX*nx+leftZ*nz;
-  if(into<0){rx=leftX-into*nx;rz=leftZ-into*nz}else break;
+  if(earliest>=1){x+=rx;z+=rz;moved=true;break}
+  const advance=Math.max(0,earliest-Math.min(skin/len,.08));
+  x+=rx*advance;z+=rz*advance;moved=moved||advance>0;
+  const leftX=rx*(1-advance),leftZ=rz*(1-advance),into=leftX*hitX+leftZ*hitZ;
+  if(into<0){rx=leftX-into*hitX;rz=leftZ-into*hitZ}else break;
  }
  if(moved){position.x=x;position.z=z}
  return moved;
