@@ -372,12 +372,12 @@ function updateMonster(dt,t){
   // Track the target through the joined blue floor mask; never cut across mask holes.
   const preferred=recoveringOffMask?locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist):(locustCandidateSteeringYaw(monster,{x:navX,z:navZ},.82)??locustGeometrySteeringYaw(monster,targetYaw,.82,2.8,dt,speed,navDist));
   // Turn toward the selected mask route every frame, even when movement is rejected.
-  const flowYaw=recoveringOffMask?null:opticalFlowDesiredYaw(monster,{x:navX,z:navZ},dt);const flowPreferred=Number.isFinite(flowYaw)?flowYaw:preferred;const faceYaw=Number.isFinite(flowPreferred)?flowPreferred:targetYaw;
+  const flowYaw=recoveringOffMask?null:opticalFlowDesiredYaw(monster,{x:navX,z:navZ},dt);const flowPreferred=Number.isFinite(preferred)?preferred:(Number.isFinite(flowYaw)?flowYaw:targetYaw);const faceYaw=Number.isFinite(flowPreferred)?flowPreferred:targetYaw;
   const turnDelta=Math.atan2(Math.sin(faceYaw-monster.rotation.y),Math.cos(faceYaw-monster.rotation.y));
   monster.rotation.y+=turnDelta*Math.min(1,Math.max(0,dt)*9);
   const recoveryPoint=monster.userData?.navigationRecoveryTarget;
   const recoveryDistance=recoveringOffMask&&recoveryPoint?Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ):navDist;
-  const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-.12));
+  const candidateMemory=monster.userData?.locustCandidateMemory,candidateDistance=candidateMemory?Math.hypot(candidateMemory.x-oldX,candidateMemory.z-oldZ):Infinity;const step=recoveringOffMask?Math.min(speed*Math.max(0,dt),recoveryDistance):Math.min(speed*Math.max(0,dt),Math.max(0,navDist-.12),candidateDistance);
   if(step>0){
    // A heading is accepted only after joined-mask geometry validation at its movement point.
    const base=flowPreferred;
