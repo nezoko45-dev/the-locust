@@ -166,19 +166,6 @@ function npcUpdateFloorMaskSensor(root){
   cam.visible=false;root.add(cam);ud._npcFloorMaskCamera=cam;
  }
  const masks=npcFloorMaskObjectsNow();if(!masks.length)return;
- // Maintain a blue visual overlay for each active walkable-floor polygon.
- const live=new Set(masks);
- if(!window.__npcFloorMaskVisuals)window.__npcFloorMaskVisuals=new Map();
- for(const [source,overlay] of window.__npcFloorMaskVisuals){if(!live.has(source)){scene.remove(overlay);overlay.geometry.dispose();overlay.material.dispose();window.__npcFloorMaskVisuals.delete(source)}}
- for(const source of masks){
-  let overlay=window.__npcFloorMaskVisuals.get(source);
-  if(!overlay){
-   overlay=new THREE.Mesh(source.geometry.clone(),new THREE.MeshBasicMaterial({color:0x168cff,side:THREE.DoubleSide,transparent:true,opacity:.20,depthWrite:false}));
-   overlay.name='NPC continuous blue floor-mask visual';overlay.userData.noCollision=true;overlay.userData.navigationOnly=true;overlay.userData.sensorOnly=true;overlay.raycast=()=>{};
-   scene.add(overlay);window.__npcFloorMaskVisuals.set(source,overlay);
-  }
-  overlay.position.copy(source.position);overlay.quaternion.copy(source.quaternion);overlay.scale.copy(source.scale);overlay.updateMatrixWorld(true);
- }
  root.updateMatrixWorld(true);
  cam.getWorldPosition(npcFloorMaskOrigin);
  cam.getWorldDirection(npcFloorMaskDown);
@@ -238,18 +225,18 @@ function npcVisionObstacleHits(root,records,radius=.5){
  }
  return hits;
 }
-let navmeshAudioContext=null,navmeshLastAudibleEvent=0;
-function navmeshUnlockAudio(){
+let objectAudioContext=null,objectLastAudibleEvent=0;
+function unlockObjectAudio(){
  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
- if(!navmeshAudioContext)navmeshAudioContext=new AC();
- if(navmeshAudioContext.state==="suspended")navmeshAudioContext.resume().catch(()=>{});
+ if(!objectAudioContext)objectAudioContext=new AC();
+ if(objectAudioContext.state==="suspended")objectAudioContext.resume().catch(()=>{});
 }
-document.addEventListener("pointerdown",navmeshUnlockAudio,{passive:true});
-document.addEventListener("keydown",navmeshUnlockAudio,{passive:true});
-function navmeshPlayObjectSound(root,hit,distance){
- const ctx=navmeshAudioContext;if(!ctx||ctx.state!=="running")return;
- const now=performance.now();if(now-navmeshLastAudibleEvent<190)return;
- navmeshLastAudibleEvent=now;
+document.addEventListener("pointerdown",unlockObjectAudio,{passive:true});
+document.addEventListener("keydown",unlockObjectAudio,{passive:true});
+function playDetectedObjectSound(root,hit,distance){
+ const ctx=objectAudioContext;if(!ctx||ctx.state!=="running")return;
+ const now=performance.now();if(now-objectLastAudibleEvent<190)return;
+ objectLastAudibleEvent=now;
  const p=root.position,cam=typeof camera!=="undefined"?camera:null;
  let pan=0;
  if(cam){
@@ -268,7 +255,7 @@ function navmeshPlayObjectSound(root,hit,distance){
  osc.connect(filter);harm.connect(filter);filter.connect(gain);gain.connect(stereo);stereo.connect(ctx.destination);
  osc.start(t);harm.start(t);osc.stop(t+.15);harm.stop(t+.15);
 }
-function navmeshObjectSoundDirection(root,hits,targetX,targetZ){
+function objectSoundDirection(root,hits,targetX,targetZ){
  const p=root.position,tx=targetX-p.x,tz=targetZ-p.z,tl=Math.hypot(tx,tz)||1;
  const now=performance.now()/1000,period=1.25,pulseWidth=.24;
  let sx=0,sz=0,total=0;
@@ -276,11 +263,11 @@ function navmeshObjectSoundDirection(root,hits,targetX,targetZ){
   const ox=hit.x-p.x,oz=hit.z-p.z,d2=ox*ox+oz*oz;
   if(d2<.16||d2>18*18)continue;
   const d=Math.sqrt(d2),alignment=(ox*tx+oz*tz)/(d*tl);
-  // Each obstacle's navmesh detection produces a recurring audible event at its own position.
+  // Each detected obstacle produces a recurring audible event at its own position.
   const seed=Math.abs(Math.sin(hit.x*12.9898+hit.z*78.233)*43758.5453);
   const phase=(seed-Math.floor(seed))*period;
   const pulse=(now+phase)%period;
-  if(pulse<=pulseWidth)navmeshPlayObjectSound(root,hit,d);
+  if(pulse<=pulseWidth)playDetectedObjectSound(root,hit,d);
   if(alignment<-.28||pulse>pulseWidth)continue;
   const envelope=1-pulse/pulseWidth;
   const weight=(.3+Math.max(0,alignment))*envelope/(1+d2*.12);
@@ -326,7 +313,7 @@ function locustBranchRaySteer(actor,targetX,targetZ,radius){
 
  if(npcVisionInspectionHold(root,best.key))return {x:0,z:0,branch:true,obstacleContact:true,inspecting:true,waypointDistance:dist};
 
- const sound=navmeshObjectSoundDirection(root,hits,targetX,targetZ);
+ const sound=objectSoundDirection(root,hits,targetX,targetZ);
  let lock=ud._obstacleTangentLock;
  if(lock&&sound){
   const ls=(-best.nz)*sound.x+best.nx*sound.z,rs=best.nz*sound.x-best.nx*sound.z;
@@ -423,6 +410,5 @@ function caught(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.5;const
 function respawn(){dead=false;const a=Math.random()*Math.PI*2,d=50+Math.random()*35;player.set(monster.position.x+Math.cos(a)*d,1.7,monster.position.z+Math.sin(a)*d);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;spawn();anim('run')}
 const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3();
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);floor.position.set(player.x,-.12,player.z);streamForestAround(player.x,player.z);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);midpointNavigate(dt);renderer.render(scene,camera)}
-addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat){floorMaskVisible=!floorMaskVisible;if(floorMaskMesh)floorMaskMesh.visible=floorMaskVisible;document.getElementById('status').textContent=floorMaskVisible?'BLUE FLOOR MASK: ON':'BLUE FLOOR MASK: OFF'}});
 frame();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
