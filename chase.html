@@ -151,6 +151,47 @@ function steeringSphereBounceStep(actor,direction,dt,baseX,baseZ){
 function ensureLocustSteeringSphere(actor,radius=.48){
  const ud=actor.userData||(actor.userData={});if(!ud._steeringSphere){const mesh=new THREE.Mesh(new THREE.SphereGeometry(5,24,16),new THREE.MeshBasicMaterial({color:0x39d9ff,wireframe:true,transparent:true,opacity:.11,depthWrite:false}));mesh.name='NPC 5-unit steering sphere';mesh.userData.noCollision=true;mesh.userData.navigationOnly=true;mesh.raycast=()=>{};mesh.renderOrder=8;mesh.frustumCulled=false;actor.add(mesh);steeringSphereGizmoMeshes.add(mesh);ud._steeringSphere=mesh}const anchor=ud._sphereEdgeLock?.anchor;ud._steeringSphere.position.set(anchor?anchor.x-actor.position.x:0,0,anchor?anchor.z-actor.position.z:0);ud._steeringSphere.scale.set(.7,1,1);ud._steeringSphere.visible=steeringSphereGizmosVisible;
 }
+
+function locustBranchRaySteer(actor,targetX,targetZ,radius){
+ const p=actor.position,ud=actor.userData||(actor.userData={});
+ const dx=targetX-p.x,dz=targetZ-p.z,dist=Math.hypot(dx,dz);if(dist<.001)return {x:0,z:0};
+ const rayHit=(x,z,dx,dz,max,r)=>{let best=null,far=max;for(const o of nearbyObstacles(x+dx*max*.5,z+dz*max*.5,max*.5+r+4)){const rr=(o.r||.7)+r,ox=x-o.x,oz=z-o.z,b=ox*dx+oz*dz,c=ox*ox+oz*oz-rr*rr,disc=b*b-c;if(disc<0)continue;const t=-b-Math.sqrt(disc);if(t>=0&&t<far){far=t;const hx=x+dx*t-o.x,hz=z+dz*t-o.z,n=Math.hypot(hx,hz)||1;best={x:x+dx*t,z:z+dz*t,nx:hx/n,nz:hz/n}}}return best};
+ const clear=(ax,az,bx,bz)=>{const vx=bx-ax,vz=bz-az,len=Math.hypot(vx,vz);return len<.001||!rayHit(ax,az,vx/len,vz/len,len,radius)};
+ const cached=ud._targetBranchWaypoint;
+ if(cached&&Math.hypot(cached.x-p.x,cached.z-p.z)>.42&&clear(p.x,p.z,cached.x,cached.z)&&Math.hypot(targetX-cached.tx,targetZ-cached.tz)<2.2){const wx=cached.x-p.x,wz=cached.z-p.z,l=Math.hypot(wx,wz)||1;return {x:wx/l,z:wz/l,branch:true};}
+ ud._targetBranchWaypoint=null;
+ const first=rayHit(p.x,p.z,dx/dist,dz/dist,dist,radius);
+ if(!first){return {x:dx/dist,z:dz/dist,branch:false};}
+ const seen=new Set();let visited=0,best=null,bestScore=Infinity;
+ const offsets=[-115,-85,-60,-38,-20,20,38,60,85,115];
+ function explore(sx,sz,depth){
+  if(depth>4||visited>72)return null;
+  const vx=targetX-sx,vz=targetZ-sz,remaining=Math.hypot(vx,vz);if(remaining<.45)return {x:targetX,z:targetZ};
+  const ux=vx/remaining,uz=vz/remaining,hit=rayHit(sx,sz,ux,uz,remaining,radius);
+  if(!hit)return {x:targetX,z:targetZ};
+  const base=Math.atan2(uz,ux),lengths=[3.4,5.2,7.4,9.2];
+  const originX=hit.x+hit.nx*.09,originZ=hit.z+hit.nz*.09;
+  for(const angle of offsets){
+   for(const reach of [lengths[Math.min(depth,3)],lengths[Math.min(depth+1,3)]]){
+    visited++;const a=base+angle*Math.PI/180,bx=originX+Math.cos(a)*reach,bz=originZ+Math.sin(a)*reach;
+    const key=Math.round(bx*2)+":"+Math.round(bz*2);if(seen.has(key))continue;seen.add(key);
+    if(rayHit(originX,originZ,Math.cos(a),Math.sin(a),reach,radius))continue;
+    const progress=remaining-Math.hypot(targetX-bx,targetZ-bz);if(progress<.35)continue;
+    if(clear(p.x,p.z,bx,bz)){
+     const score=Math.hypot(bx-p.x,bz-p.z)+Math.hypot(targetX-bx,targetZ-bz)*.22;
+     if(score<bestScore){bestScore=score;best={x:bx,z:bz,tx:targetX,tz:targetZ};}
+    }else if(depth<4)explore(bx,bz,depth+1);
+   }
+  }
+  return null;
+ }
+ explore(p.x,p.z,0);
+ if(!best)return {x:dx/dist,z:dz/dist,branch:false,blocked:true};
+ ud._targetBranchWaypoint=best;
+ const wx=best.x-p.x,wz=best.z-p.z,l=Math.hypot(wx,wz)||1;
+ return {x:wx/l,z:wz/l,branch:true};
+}
+
 function locustSphereEdgeDirection(actor,gx,gz){
  ensureLocustSteeringSphere(actor,.48);const p=actor.position,ud=actor.userData||(actor.userData={}),gl=Math.hypot(gx,gz)||1;gx/=gl;gz/=gl;
  let best=null;const boundaryStates=ud._sphereBoundaryStates||(ud._sphereBoundaryStates=new Map());let boundaryCrossed=false;
@@ -159,18 +200,7 @@ function locustSphereEdgeDirection(actor,gx,gz){
  const key=best.o.id||best.o;let nx=best.d>.001?-best.ox/best.d:-gx,nz=best.d>.001?-best.oz/best.d:-gz,lock=ud._sphereEdgeLock;
  if(!lock||lock.key!==key){const leftX=-nz,leftZ=nx,rightX=nz,rightZ=-nx;lock=ud._sphereEdgeLock={key,o:best.o,anchor:{x:p.x,z:p.z},nx:best.d>.001?-best.ox/best.d:-gx,nz:best.d>.001?-best.oz/best.d:-gz,side:leftX*gx+leftZ*gz>=rightX*gx+rightZ*gz?1:-1}}
  const bounce=Math.max(0,Math.min(1,(5-Math.max(0,best.clearance))/5));return lock.side===1?{x:-nz,z:nx,normalX:best.d>.001?-best.ox/best.d:-gx,normalZ:best.d>.001?-best.oz/best.d:-gz,bounce}:{x:nz,z:-nx,normalX:best.d>.001?-best.ox/best.d:-gx,normalZ:best.d>.001?-best.oz/best.d:-gz,bounce};
-}function midpointNavigate(dt){
- if(!monster||dead)return;
- const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
- if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
- if(dist<.001)return;
- const fd=Math.max(0,Math.min(dt,.05)),step=Math.min(7*fd,Math.max(0,dist-.8));if(step<=.0001)return;
- const direction=locustSphereEdgeDirection(monster,dx/dist,dz/dist),bounceStep=steeringSphereBounceStep(monster,direction,fd,direction.x*step,direction.z*step);
- p.x+=bounceStep.x;p.z+=bounceStep.z;
- const ud=monster.userData||(monster.userData={});ud._steerMemory=null;ud.locustSteeringMode='SPHERE_BOUNDARY_GUIDANCE';
- monster.rotation.y=Math.atan2(direction.x,direction.z);updatePerlinGizmo(monster,direction.x,direction.z);anim('run');
- document.getElementById('status').textContent='SPHERE BOUNDARY · LEFT/RIGHT TANGENT';
-}
+}function midpointNavigate(dt){if(!monster||dead)return;const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}if(dist<.001)return;const fd=Math.max(0,Math.min(dt,.05)),step=Math.min(7*fd,Math.max(0,dist-.8));if(step<=.0001)return;const d=locustBranchRaySteer(monster,target.x,target.z,.48);p.x+=d.x*step;p.z+=d.z*step;monster.userData.locustSteeringMode=d.branch?'TARGET_RAY_BRANCH':'DIRECT_TARGET_RAY';monster.rotation.y=Math.atan2(d.x,d.z);updatePerlinGizmo(monster,d.x,d.z);anim('run');document.getElementById('status').textContent=d.branch?'BRANCHING TARGET RAYS':'DIRECT TARGET RAY';}
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 function locustSlideMove(position,dx,dz,r){
  let x=position.x,z=position.z,rx=dx,rz=dz,moved=false;
