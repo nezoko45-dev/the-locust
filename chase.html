@@ -5,13 +5,20 @@
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script type="module">
 import * as THREE from 'three';
+import * as YUKA from 'https://cdn.jsdelivr.net/npm/yuka@0.7.8/build/yuka.module.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const gameYukaNav={mesh:null,mask:null,version:0};
+function buildGameYukaNav(mask){if(!mask?.geometry?.attributes?.position)return null;mask.updateMatrixWorld(true);const g=mask.geometry,a=g.attributes.position,idx=g.index?.array,polys=[],count=idx?idx.length/3:a.count/3;for(let i=0;i<count;i++){const ids=idx?[idx[i*3],idx[i*3+1],idx[i*3+2]]:[i*3,i*3+1,i*3+2];const pts=ids.map(k=>{const v=new THREE.Vector3().fromBufferAttribute(a,k);mask.localToWorld(v);return v});const area=(pts[1].x-pts[0].x)*(pts[2].z-pts[0].z)-(pts[1].z-pts[0].z)*(pts[2].x-pts[0].x);if(Math.abs(area)<1e-7)continue;if(area<0)[pts[1],pts[2]]=[pts[2],pts[1]];const poly=new YUKA.Polygon();poly.fromContour(pts.map(v=>new YUKA.Vector3(v.x,v.y,v.z)));polys.push(poly)}if(!polys.length)return null;const nav=new YUKA.NavMesh();nav.fromPolygons(polys);gameYukaNav.mesh=nav;gameYukaNav.mask=mask;gameYukaNav.version++;return nav}
+function gameYukaWaypoint(root,targetX,targetZ){const nav=gameYukaNav.mesh,p=root?.position;if(!nav||!p||!Number.isFinite(targetX)||!Number.isFinite(targetZ))return null;const ud=root.userData||(root.userData={}),now=performance.now();let c=ud._yukaMaskPath;if(!c||now-c.at>420||Math.hypot(c.tx-targetX,c.tz-targetZ)>1.15||c.version!==gameYukaNav.version){let path=[];try{path=nav.findPath(new YUKA.Vector3(p.x,p.y,p.z),new YUKA.Vector3(targetX,p.y,targetZ))||[]}catch(e){}c=ud._yukaMaskPath={at:now,tx:targetX,tz:targetZ,version:gameYukaNav.version,path,index:1}}if(!c.path||c.path.length<2)return null;while(c.index<c.path.length-1&&Math.hypot(c.path[c.index].x-p.x,c.path[c.index].z-p.z)<.85)c.index++;const q=c.path[Math.min(c.index,c.path.length-1)];return {x:q.x,z:q.z}}
+
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x07100c);scene.fog=new THREE.FogExp2(0x07100c,.012);
 const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.08,500),renderer=new THREE.WebGLRenderer({antialias:false});renderer.setPixelRatio(Math.min(devicePixelRatio,1));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0x9aaa9a,0x10150f,1.2));const moon=new THREE.DirectionalLight(0xa7b7ad,.8);moon.position.set(-35,55,20);scene.add(moon);
 const lamp=new THREE.SpotLight(0xdce8d6,0,38,Math.PI/7,.4,1.4);camera.add(lamp,lamp.target);lamp.target.position.set(0,0,-1);scene.add(camera);
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),new THREE.MeshStandardMaterial({color:0x172019,roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.12;scene.add(floor);
 const obstacles=[],forestChunks=new Map(),CHUNK_SIZE=48,CHUNK_RADIUS=3;let lastChunkX=Infinity,lastChunkZ=Infinity;
+let locustBlueMask=null;
+function rebuildLocustBlueMask(){const chunks=[...forestChunks.keys()].map(k=>k.split(',').map(Number));if(!chunks.length)return null;const x0=Math.min(...chunks.map(v=>v[0]))*CHUNK_SIZE,x1=(Math.max(...chunks.map(v=>v[0]))+1)*CHUNK_SIZE,z0=Math.min(...chunks.map(v=>v[1]))*CHUNK_SIZE,z1=(Math.max(...chunks.map(v=>v[1]))+1)*CHUNK_SIZE;const shape=new THREE.Shape();shape.moveTo(x0,-z0);shape.lineTo(x1,-z0);shape.lineTo(x1,-z1);shape.lineTo(x0,-z1);shape.closePath();for(const o of obstacles){const r=(o.r||.7)+.52;if(o.x-r<x0||o.x+r>x1||o.z-r<z0||o.z+r>z1)continue;const h=new THREE.Path();for(let i=0;i<12;i++){const a=i*Math.PI*2/12,x=o.x+Math.cos(a)*r,z=o.z+Math.sin(a)*r;if(!i)h.moveTo(x,-z);else h.lineTo(x,-z)}h.closePath();shape.holes.push(h)}const geo=new THREE.ShapeGeometry(shape);if(!locustBlueMask){locustBlueMask=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0x1769ff,side:THREE.DoubleSide,transparent:true,opacity:.17,depthWrite:false}));locustBlueMask.name='Locust single continuous blue walkable mask';locustBlueMask.rotation.x=-Math.PI/2;locustBlueMask.position.y=-.105;locustBlueMask.userData={navigationOnly:true,noCollision:true,walkableFloor:true};scene.add(locustBlueMask)}else{locustBlueMask.geometry.dispose();locustBlueMask.geometry=geo}return buildGameYukaNav(locustBlueMask)}
 const trunkMat=new THREE.MeshStandardMaterial({color:0x29251d}),leafMat=new THREE.MeshStandardMaterial({color:0x101b14});
 function rand(n){const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
 function chunkSeed(cx,cz,i){return (cx*73856093+cz*19349663+i*83492791)>>>0}
@@ -21,6 +28,7 @@ function createForestChunk(cx,cz){const key=cx+','+cz,trees=[],blockers=[],baseX
 function streamForestAround(x,z){const cx=Math.floor(x/CHUNK_SIZE),cz=Math.floor(z/CHUNK_SIZE);if(cx===lastChunkX&&cz===lastChunkZ)return false;lastChunkX=cx;lastChunkZ=cz;
  for(let dz=-CHUNK_RADIUS;dz<=CHUNK_RADIUS;dz++)for(let dx=-CHUNK_RADIUS;dx<=CHUNK_RADIUS;dx++){const key=(cx+dx)+','+(cz+dz);if(!forestChunks.has(key))createForestChunk(cx+dx,cz+dz)}
  for(const [key,chunk] of forestChunks){const [qx,qz]=key.split(',').map(Number);if(Math.abs(qx-cx)>CHUNK_RADIUS||Math.abs(qz-cz)>CHUNK_RADIUS){for(const obj of chunk.trees){scene.remove(obj);if(obj.geometry)obj.geometry.dispose()}forestChunks.delete(key);for(const blocker of chunk.blockers){removeObstacle(blocker);const at=obstacles.indexOf(blocker);if(at>=0)obstacles.splice(at,1)}}}
+ rebuildLocustBlueMask();
  return true;
 }
 
@@ -153,7 +161,7 @@ function ensureLocustSteeringSphere(actor,radius=.48){
 
 const npcFloorMaskRaycaster=new THREE.Raycaster();
 const npcFloorMaskDown=new THREE.Vector3(0,-1,0),npcFloorMaskOrigin=new THREE.Vector3();
-const npcFloorMaskObjectsNow=()=>{return typeof floor!=='undefined'&&floor?.geometry?[floor]:[];};
+const npcFloorMaskObjectsNow=()=>{return locustBlueMask?.geometry?[locustBlueMask]:[];};
 const npcFloorMaskPointAllowed=(x,z)=>clear(x,z,.48,x,z);
 function npcUpdateFloorMaskSensor(root){
  const ud=root.userData||(root.userData={});
@@ -278,6 +286,7 @@ function objectSoundDirection(root,hits,targetX,targetZ){
 }
 function locustBranchRaySteer(actor,targetX,targetZ,radius){
  const root=actor,p=root.position,ud=root.userData||(root.userData={});
+ const navTarget=gameYukaWaypoint(root,targetX,targetZ);if(navTarget){targetX=navTarget.x;targetZ=navTarget.z;}
  const dx=targetX-p.x,dz=targetZ-p.z,dist=Math.hypot(dx,dz);
  if(dist<.001)return {x:0,z:0,branch:false};
  const gx=dx/dist,gz=dz/dist;
