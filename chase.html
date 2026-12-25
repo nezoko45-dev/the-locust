@@ -11,9 +11,6 @@ const lamp=new THREE.SpotLight(0xdce8d6,0,38,Math.PI/7,.4,1.4);camera.add(lamp,l
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),new THREE.MeshStandardMaterial({color:0x172019,roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.12;scene.add(floor);
 const obstacles=[],forestChunks=new Map(),CHUNK_SIZE=48,CHUNK_RADIUS=3;let lastChunkX=Infinity,lastChunkZ=Infinity;
 const trunkMat=new THREE.MeshStandardMaterial({color:0x29251d}),leafMat=new THREE.MeshStandardMaterial({color:0x101b14});
-function locustNoiseHash(ix,iz){const v=Math.sin(ix*127.1+iz*311.7+83.17)*43758.5453123;return v-Math.floor(v)}
-function locustNoiseGradient(ix,iz,x,z){const a=locustNoiseHash(ix,iz)*Math.PI*2;return Math.cos(a)*x+Math.sin(a)*z}
-function locustPerlin(x,z){const ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz,u=fx*fx*fx*(fx*(fx*6-15)+10),v=fz*fz*fz*(fz*(fz*6-15)+10),a=locustNoiseGradient(ix,iz,fx,fz),b=locustNoiseGradient(ix+1,iz,fx-1,fz),c=locustNoiseGradient(ix,iz+1,fx,fz-1),d=locustNoiseGradient(ix+1,iz+1,fx-1,fz-1);return ((a+(b-a)*u)+((c+(d-c)*u)-(a+(b-a)*u))*v)*1.4142}
 function rand(n){const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)}
 function chunkSeed(cx,cz,i){return (cx*73856093+cz*19349663+i*83492791)>>>0}
 function createForestChunk(cx,cz){const key=cx+','+cz,trees=[],blockers=[],baseX=cx*CHUNK_SIZE,baseZ=cz*CHUNK_SIZE;const count=5+Math.floor(rand(chunkSeed(cx,cz,0))*5);
@@ -114,24 +111,24 @@ function locustVectorWaypoint(p,target){
  return null;
 }
 
-let perlinGizmosEnabled=false;
-const perlinGizmoArrows=new Map();
-function updatePerlinGizmo(actor,vx,vz){
+let tangentGizmosEnabled=false;
+const tangentGizmoArrows=new Map();
+function updateTangentGizmo(actor,vx,vz){
  if(!actor?.position||!Number.isFinite(vx)||!Number.isFinite(vz))return;
- let arrow=perlinGizmoArrows.get(actor);
+ let arrow=tangentGizmoArrows.get(actor);
  if(!arrow){
   arrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(),4,0x55f5ff,.8,.38);
-  arrow.renderOrder=30;arrow.line.material.depthTest=false;arrow.cone.material.depthTest=false;scene.add(arrow);perlinGizmoArrows.set(actor,arrow);
+  arrow.renderOrder=30;arrow.line.material.depthTest=false;arrow.cone.material.depthTest=false;scene.add(arrow);tangentGizmoArrows.set(actor,arrow);
  }
  arrow.position.set(actor.position.x,actor.position.y+.48,actor.position.z);
- arrow.setDirection(new THREE.Vector3(vx,0,vz).normalize());arrow.setLength(4,.8,.38);arrow.visible=perlinGizmosEnabled;
+ arrow.setDirection(new THREE.Vector3(vx,0,vz).normalize());arrow.setLength(4,.8,.38);arrow.visible=tangentGizmosEnabled;
 }
-function togglePerlinGizmos(){
- perlinGizmosEnabled=!perlinGizmosEnabled;
- for(const arrow of perlinGizmoArrows.values())arrow.visible=perlinGizmosEnabled;
+function toggleTangentGizmos(){
+ tangentGizmosEnabled=!tangentGizmosEnabled;
+ for(const arrow of tangentGizmoArrows.values())arrow.visible=tangentGizmosEnabled;
 }
 
-addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){togglePerlinGizmos();e.stopPropagation()}});
+addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){toggleTangentGizmos();e.stopPropagation()}});
 /* Object-Field Steering: use forest-object footprints, repulsion, tangent flow, and collision-checked movement. */
 let steeringSphereGizmosVisible=false;const steeringSphereGizmoMeshes=new Set();addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){steeringSphereGizmosVisible=!steeringSphereGizmosVisible;for(const mesh of steeringSphereGizmoMeshes)mesh.visible=steeringSphereGizmosVisible}});
 function steeringOvalContains(actor,ox,oz,margin=0){const yaw=actor?.rotation?.y||0,c=Math.cos(yaw),sn=Math.sin(yaw),localX=ox*c-oz*sn,localZ=ox*sn+oz*c,side=3.5+Math.max(0,margin),forward=5+Math.max(0,margin);return (localX*localX)/(side*side)+(localZ*localZ)/(forward*forward)<=1;}
@@ -299,7 +296,7 @@ function locustVelocityDisplacement(actor,dirX,dirZ,speed,dt,maxDistance){
  const ud=actor.userData||(actor.userData={}),v=ud._npcMoveVelocity||(ud._npcMoveVelocity={x:0,z:0}),len=Math.hypot(dirX,dirZ)||1,tx=dirX/len*speed,tz=dirZ/len*speed,dot=v.x*tx+v.z*tz,blend=Math.min(1,(dot<0?32:18)*dt);
  v.x+=(tx-v.x)*blend;v.z+=(tz-v.z)*blend;let mx=v.x*dt,mz=v.z*dt,travel=Math.hypot(mx,mz);if(travel>maxDistance&&maxDistance>=0){const k=maxDistance/(travel||1);mx*=k;mz*=k}return {x:mx,z:mz,speed:Math.hypot(v.x,v.z)};
 }
-function midpointNavigate(dt){if(!monster||dead)return;const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz),fd=Math.max(0,Math.min(dt,.05));if(dist<=1.7){monster.userData._npcMoveVelocity={x:0,z:0};monster.rotation.y=Math.atan2(dx,dz);caught();return}if(dist<.001||fd<=0)return;const d=locustBranchRaySteer(monster,target.x,target.z,.48),limit=Math.min(Math.max(0,dist-.8),d.waypointDistance||Infinity);if(limit<=.0001)return;const move=locustVelocityDisplacement(monster,d.x,d.z,7,fd,limit),travel=Math.hypot(move.x,move.z);if(travel<=.0001)return;p.x+=move.x;p.z+=move.z;monster.userData.locustSteeringMode=d.branch?'TARGET_RAY_BRANCH':'VELOCITY_STEERING';monster.userData.collisionResolved=false;monster.rotation.y=Math.atan2(move.x,move.z);updatePerlinGizmo(monster,move.x/(travel||1),move.z/(travel||1));anim('run');document.getElementById('status').textContent=d.branch?'SOUND/TANGENT STEERING':'VELOCITY STEERING';}
+function midpointNavigate(dt){if(!monster||dead)return;const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz),fd=Math.max(0,Math.min(dt,.05));if(dist<=1.7){monster.userData._npcMoveVelocity={x:0,z:0};monster.rotation.y=Math.atan2(dx,dz);caught();return}if(dist<.001||fd<=0)return;const d=locustBranchRaySteer(monster,target.x,target.z,.48),limit=Math.min(Math.max(0,dist-.8),d.waypointDistance||Infinity);if(limit<=.0001)return;const move=locustVelocityDisplacement(monster,d.x,d.z,7,fd,limit),travel=Math.hypot(move.x,move.z);if(travel<=.0001)return;p.x+=move.x;p.z+=move.z;monster.userData.locustSteeringMode=d.branch?'TARGET_RAY_BRANCH':'VELOCITY_STEERING';monster.userData.collisionResolved=false;monster.rotation.y=Math.atan2(move.x,move.z);updateTangentGizmo(monster,move.x/(travel||1),move.z/(travel||1));anim('run');document.getElementById('status').textContent=d.branch?'SOUND/TANGENT STEERING':'VELOCITY STEERING';}
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 function locustSlideMove(position,dx,dz,r){
  let x=position.x,z=position.z,rx=dx,rz=dz,moved=false;
