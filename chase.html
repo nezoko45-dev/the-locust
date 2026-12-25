@@ -138,48 +138,23 @@ function ensureLocustSteeringSphere(actor){
  const ud=actor.userData||(actor.userData={});if(!ud._steeringSphere){const mesh=new THREE.Mesh(new THREE.SphereGeometry(.8,24,16),new THREE.MeshBasicMaterial({color:0x39d9ff,wireframe:true,transparent:true,opacity:.11,depthWrite:false}));mesh.name='NPC 0.8-unit steering sphere';mesh.renderOrder=8;mesh.frustumCulled=false;actor.add(mesh);steeringSphereGizmoMeshes.add(mesh);ud._steeringSphere=mesh}ud._steeringSphere.visible=steeringSphereGizmosVisible;
 }
 function locustSphereEdgeDirection(actor,gx,gz){
- ensureLocustSteeringSphere(actor);const p=actor.position,ud=actor.userData,gl=Math.hypot(gx,gz)||1;gx/=gl;gz/=gl;
+ ensureLocustSteeringSphere(actor);const p=actor.position,ud=actor.userData||(actor.userData={}),gl=Math.hypot(gx,gz)||1;gx/=gl;gz/=gl;
  let best=null;for(const o of nearbyObstacles(p.x,p.z,1.2)){const ox=o.x-p.x,oz=o.z-p.z,d=Math.hypot(ox,oz),clearance=d-(o.r||.7)-.48;if(clearance>.8||ox*gx+oz*gz<-.18*Math.max(.001,d))continue;if(!best||clearance<best.clearance)best={o,ox,oz,d,clearance}}
  if(!best){ud._sphereEdgeLock=null;return {x:gx,z:gz}}
- const key=best.o.id||best.o,old=ud._sphereEdgeLock;
- if(!old||old.key!==key){const nx=best.d>.001?-best.ox/best.d:-gx,nz=best.d>.001?-best.oz/best.d:-gz;let tx=-nz,tz=nx;if(tx*gx+tz*gz<0){tx=-tx;tz=-tz}const ex=tx*.88+gx*.12,ez=tz*.88+gz*.12,en=Math.hypot(ex,ez)||1;ud._sphereEdgeLock={key,x:ex/en,z:ez/en,edgeX:p.x+ex/en*.8,edgeZ:p.z+ez/en*.8}}
- return {x:ud._sphereEdgeLock.x,z:ud._sphereEdgeLock.z};
-}
-function midpointNavigate(dt){
+ const key=best.o.id||best.o;let nx=best.d>.001?-best.ox/best.d:-gx,nz=best.d>.001?-best.oz/best.d:-gz,lock=ud._sphereEdgeLock;
+ if(!lock||lock.key!==key){const leftX=-nz,leftZ=nx,rightX=nz,rightZ=-nx;lock=ud._sphereEdgeLock={key,side:leftX*gx+leftZ*gz>=rightX*gx+rightZ*gz?1:-1}}
+ return lock.side===1?{x:-nz,z:nx}:{x:nz,z:-nx};
+}function midpointNavigate(dt){
  if(!monster||dead)return;
  const p=monster.position,target=player,dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
  if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
  if(dist<.001)return;
- const ud=monster.userData||(monster.userData={}),sphereSteering=locustSphereEdgeDirection(monster,dx/dist,dz/dist),steering={x:sphereSteering.x,z:sphereSteering.z},repulsion={x:0,z:0},range=6.2;
- for(const o of nearbyObstacles(p.x,p.z,range+2)){const ox=p.x-o.x,oz=p.z-o.z,raw=Math.hypot(ox,oz)||.001,clearance=raw-(o.r||.7)-.48;if(clearance>=range)continue;const influence=(range-clearance)/range;repulsion.x+=ox/raw*1.25*influence*influence;repulsion.z+=oz/raw*1.25*influence*influence}
- const cap=(v,max)=>{const n=Math.hypot(v.x,v.z);if(n>max){v.x*=max/n;v.z*=max/n}};cap(repulsion,1.35);
- const step=Math.min(7*Math.max(0,dt),Math.max(0,dist-.8));if(step<=.0001)return;
- const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400,mx=same?old.x:steering.x,mz=same?old.z:steering.z;
- let selected=null;
- for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=steering.x*c-steering.z*sn,vz=steering.x*sn+steering.z*c;if(!clear(p.x+vx*step,p.z+vz*step,.48,p.x,p.z))continue;const score=vx*steering.x*1.15+(vx*repulsion.x+vz*repulsion.z)*.8+(vx*mx+vz*mz)*.48-i*.00001;if(!selected||score>selected.score)selected={x:vx,z:vz,score}}
- if(!selected){
-  const beforeX=p.x,beforeZ=p.z,slid=locustSlideMove(p,steering.x*step,steering.z*step,.48);
-  if(!slid){document.getElementById('status').textContent='STEERMEMORY: HARD BLOCK';anim('run');return}
-  const sx=p.x-beforeX,sz=p.z-beforeZ,actual=Math.hypot(sx,sz)||1;
-  monster.rotation.y=Math.atan2(sx/actual,sz/actual);ud._steerMemory={x:sx/actual,z:sz/actual,time:now};
-  ud.locustSteeringMode='COLLIDER_SURFACE_SLIDE';updatePerlinGizmo(monster,sx/actual,sz/actual);anim('run');
-  document.getElementById('status').textContent='COLLIDER SURFACE SLIDE';return
- }
- const sl=Math.hypot(selected.x,selected.z)||1,remember={x:selected.x/sl,z:selected.z/sl};ud._steerMemory={x:remember.x,z:remember.z,time:now,tx:Math.round(target.x*2),tz:Math.round(target.z*2)};
- let tangent={x:0,z:0};
- for(const o of nearbyObstacles(p.x,p.z,range+2)){const ox=p.x-o.x,oz=p.z-o.z,raw=Math.hypot(ox,oz)||.001,clearance=raw-(o.r||.7)-.48;if(clearance>=range)continue;const influence=(range-clearance)/range,nx=ox/raw,nz=oz/raw;let tx=-nz,tz=nx;if(tx*remember.x+tz*remember.z<0){tx=-tx;tz=-tz}const weight=.72*influence*influence;tangent.x+=tx*weight;tangent.z+=tz*weight}
- cap(tangent,.9);
- const desired={x:remember.x+tangent.x*.85,z:remember.z+tangent.z*.85},dl=Math.hypot(desired.x,desired.z)||1;desired.x/=dl;desired.z/=dl;let best=null;
- for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=desired.x*c-desired.z*sn,vz=desired.x*sn+desired.z*c;if(!clear(p.x+vx*step,p.z+vz*step,.48,p.x,p.z))continue;const score=(vx*remember.x+vz*remember.z)*1.25+(vx*tangent.x+vz*tangent.z)*.9+(vx*repulsion.x+vz*repulsion.z)*.35-i*.00001;if(!best||score>best.score)best={x:vx,z:vz,score}}
- if(!best){
-  const beforeX=p.x,beforeZ=p.z,slid=locustSlideMove(p,remember.x*step,remember.z*step,.48);
-  if(!slid){document.getElementById('status').textContent='STEERMEMORY: HARD BLOCK';anim('run');return}
-  const sx=p.x-beforeX,sz=p.z-beforeZ,actual=Math.hypot(sx,sz)||1;monster.rotation.y=Math.atan2(sx/actual,sz/actual);
-  ud.locustSteeringMode='COLLIDER_SURFACE_SLIDE';updatePerlinGizmo(monster,sx/actual,sz/actual);anim('run');
-  document.getElementById('status').textContent='COLLIDER SURFACE SLIDE';return
- }
- const movedByCollider=locustSlideMove(p,best.x*step,best.z*step,.48);if(!movedByCollider){document.getElementById('status').textContent='COLLIDER BLOCKED';return}monster.rotation.y=Math.atan2(best.x,best.z);ud._steerMemory.x=best.x;ud._steerMemory.z=best.z;ud.locustSteeringMode='REPULSION_STEERING_MEMORY_TANGENT';
- updatePerlinGizmo(monster,best.x,best.z);anim('run');document.getElementById('status').textContent='REPULSION + STEERING + STEERMEMORY + TANGENT';
+ const fd=Math.max(0,Math.min(dt,.05)),step=Math.min(7*fd,Math.max(0,dist-.8));if(step<=.0001)return;
+ const direction=locustSphereEdgeDirection(monster,dx/dist,dz/dist),moved=locustSlideMove(p,direction.x*step,direction.z*step,.48);
+ if(!moved){monster.userData.locustSteeringMode='SPHERE_BOUNDARY_BLOCKED';document.getElementById('status').textContent='SPHERE BOUNDARY BLOCKED';anim('run');return}
+ const ud=monster.userData||(monster.userData={});ud._steerMemory=null;ud.locustSteeringMode='SPHERE_BOUNDARY_GUIDANCE';
+ monster.rotation.y=Math.atan2(direction.x,direction.z);updatePerlinGizmo(monster,direction.x,direction.z);anim('run');
+ document.getElementById('status').textContent='SPHERE BOUNDARY · LEFT/RIGHT TANGENT';
 }
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 function locustSlideMove(position,dx,dz,r){
