@@ -145,7 +145,14 @@ function midpointNavigate(dt){
  const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400,mx=same?old.x:steering.x,mz=same?old.z:steering.z;
  let selected=null;
  for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=steering.x*c-steering.z*sn,vz=steering.x*sn+steering.z*c;if(!clear(p.x+vx*step,p.z+vz*step,.48,p.x,p.z))continue;const score=vx*steering.x*1.15+(vx*repulsion.x+vz*repulsion.z)*.8+(vx*mx+vz*mz)*.48-i*.00001;if(!selected||score>selected.score)selected={x:vx,z:vz,score}}
- if(!selected){document.getElementById('status').textContent='STEERMEMORY: BLOCKED';anim('run');return}
+ if(!selected){
+  const beforeX=p.x,beforeZ=p.z,slid=locustSlideMove(p,steering.x*step,steering.z*step,.48);
+  if(!slid){document.getElementById('status').textContent='STEERMEMORY: HARD BLOCK';anim('run');return}
+  const sx=p.x-beforeX,sz=p.z-beforeZ,actual=Math.hypot(sx,sz)||1;
+  monster.rotation.y=Math.atan2(sx/actual,sz/actual);ud._steerMemory={x:sx/actual,z:sz/actual,time:now};
+  ud.locustSteeringMode='COLLIDER_SURFACE_SLIDE';updatePerlinGizmo(monster,sx/actual,sz/actual);anim('run');
+  document.getElementById('status').textContent='COLLIDER SURFACE SLIDE';return
+ }
  const sl=Math.hypot(selected.x,selected.z)||1,remember={x:selected.x/sl,z:selected.z/sl};ud._steerMemory={x:remember.x,z:remember.z,time:now,tx:Math.round(target.x*2),tz:Math.round(target.z*2)};
  let tangent={x:0,z:0};
  for(const o of nearbyObstacles(p.x,p.z,range+2)){const ox=p.x-o.x,oz=p.z-o.z,raw=Math.hypot(ox,oz)||.001,clearance=raw-(o.r||.7)-.48;if(clearance>=range)continue;const influence=(range-clearance)/range,nx=ox/raw,nz=oz/raw;let tx=-nz,tz=nx;if(tx*remember.x+tz*remember.z<0){tx=-tx;tz=-tz}const weight=.72*influence*influence;tangent.x+=tx*weight;tangent.z+=tz*weight}
