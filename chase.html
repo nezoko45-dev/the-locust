@@ -215,7 +215,28 @@ function npcUpdateFloorMaskSensor(root){
  }else ud._npcFloorMaskRecovery=null;
 }
 
+function ensureNPCVisionCamera(root){
+ const ud=root.userData||(root.userData={});
+ // Keep only the downward-facing floor-mask camera.
+ npcUpdateFloorMaskSensor(root);
+ return ud._npcFloorMaskCamera||null;
+}
+function npcVisionInspectionHold(){return false;}
+function npcVisualTangentSide(){return 0;}
 
+function npcVisionObstacleHits(root,records,radius=.5){
+ ensureNPCVisionCamera(root);
+ const hits=[];
+ for(const b of records){
+  const qx=THREE.MathUtils.clamp(root.position.x,b.minX,b.maxX);
+  const qz=THREE.MathUtils.clamp(root.position.z,b.minZ,b.maxZ);
+  const clearance=Math.hypot(root.position.x-qx,root.position.z-qz);
+  // Use the actor's actual movement clearance; no dome volume or contact audio.
+  if(clearance<=Math.max(.7,radius+ .45)){
+   hits.push({x:(b.minX+b.maxX)*.5,z:(b.minZ+b.maxZ)*.5,d:clearance,halfX:(b.maxX-b.minX)*.5,halfZ:(b.maxZ-b.minZ)*.5});
+  }
+ }
+ return hits;
 }
 function locustBranchRaySteer(actor,targetX,targetZ,radius){
  const root=actor,p=root.position,ud=root.userData||(root.userData={});
@@ -343,13 +364,4 @@ const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3()
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);floor.position.set(player.x,-.12,player.z);streamForestAround(player.x,player.z);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);midpointNavigate(dt);renderer.render(scene,camera)}
 addEventListener('keydown',e=>{if(e.code==='KeyM'&&!e.repeat){floorMaskVisible=!floorMaskVisible;if(floorMaskMesh)floorMaskMesh.visible=floorMaskVisible;document.getElementById('status').textContent=floorMaskVisible?'BLUE FLOOR MASK: ON':'BLUE FLOOR MASK: OFF'}});
 frame();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-</script></body></htmlfunction ensureNPCVisionCamera(root){
- const ud=root.userData||(root.userData={});
- // The underside camera is the only remaining NPC camera.
- npcUpdateFloorMaskSensor(root);
- return ud._npcFloorMaskCamera||null;
-}
-function npcVisionInspectionHold(){return false;}
-function npcVisualTangentSide(){return 0;}
-
->
+</script></body></html>
