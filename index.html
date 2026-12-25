@@ -397,9 +397,21 @@ function updateMonster(dt,t){
    const tryHeading=(heading,scales)=>{
     for(const scale of scales){
      const attempt=step*scale,nx=oldX+Math.sin(heading)*attempt,nz=oldZ+Math.cos(heading)*attempt;
-     if(!recoveringOffMask&&(!locustMaskTargetRayClear(oldX,oldZ,nx,nz,monster.position.y||0)||!bodyClear(nx,nz,.82,2.8,oldX,oldZ)))continue;
-     if(recoveringOffMask&&recoveryPoint){const before=Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ),after=Math.hypot(recoveryPoint.x-nx,recoveryPoint.z-nz);if(after>=before)continue;}
-     moveYaw=heading;moveStep=attempt;moved=true;return true;
+     const clearAt=(tx,tz)=>recoveringOffMask
+      ?(!recoveryPoint||Math.hypot(recoveryPoint.x-tx,recoveryPoint.z-tz)<Math.hypot(recoveryPoint.x-oldX,recoveryPoint.z-oldZ))
+      :(locustMaskTargetRayClear(oldX,oldZ,tx,tz,monster.position.y||0)&&bodyClear(tx,tz,.82,2.8,oldX,oldZ));
+     if(clearAt(nx,nz)){moveYaw=heading;moveStep=attempt;moved=true;return true;}
+     // If the diagonal sweep is blocked, validate X-only and Z-only slides.
+     const xClear=Math.abs(Math.sin(heading)*attempt)>.00001&&clearAt(nx,oldZ);
+     const zClear=Math.abs(Math.cos(heading)*attempt)>.00001&&clearAt(oldX,nz);
+     if(xClear||zClear){
+      const xProgress=xClear?Math.abs(Math.sin(heading)):0,zProgress=zClear?Math.abs(Math.cos(heading)):0;
+      if(xProgress>=zProgress){moveYaw=Math.atan2(nx-oldX,0);moveStep=Math.abs(nx-oldX);moved=true}
+      else{moveYaw=Math.atan2(0,nz-oldZ);moveStep=Math.abs(nz-oldZ);moved=true}
+      // Preserve the exact axis-aligned endpoint for the commit below.
+      monster.userData.axisSlidePoint=xProgress>=zProgress?{x:nx,z:oldZ}:{x:oldX,z:nz};
+      return true;
+     }
     }
     return false;
    };
@@ -421,7 +433,8 @@ function updateMonster(dt,t){
     if(nearest){const heading=Math.atan2(nearest.x-oldX,nearest.z-oldZ);tryHeading(heading,[.5,.25,.1]);}
    }
    if(moved){
-    const nx=oldX+Math.sin(moveYaw)*moveStep,nz=oldZ+Math.cos(moveYaw)*moveStep;
+    const axisSlidePoint=monster.userData.axisSlidePoint;delete monster.userData.axisSlidePoint;
+    const nx=axisSlidePoint?.x??(oldX+Math.sin(moveYaw)*moveStep),nz=axisSlidePoint?.z??(oldZ+Math.cos(moveYaw)*moveStep);
     monster.position.set(nx,0,nz);monsterSteerYaw=moveYaw;
     updateLocustSteeringDebug(monster,base,moveYaw,nearbyObstacles(oldX,oldZ,18));
     monsterStuckTime=0;
