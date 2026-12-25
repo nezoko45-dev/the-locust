@@ -142,7 +142,7 @@ function midpointNavigate(dt){
  for(const o of nearbyObstacles(p.x,p.z,range+2)){const ox=p.x-o.x,oz=p.z-o.z,raw=Math.hypot(ox,oz)||.001,clearance=raw-(o.r||.7)-.48;if(clearance>=range)continue;const influence=(range-clearance)/range;repulsion.x+=ox/raw*1.25*influence*influence;repulsion.z+=oz/raw*1.25*influence*influence}
  const cap=(v,max)=>{const n=Math.hypot(v.x,v.z);if(n>max){v.x*=max/n;v.z*=max/n}};cap(repulsion,1.35);
  const step=Math.min(7*Math.max(0,dt),Math.max(0,dist-.8));if(step<=.0001)return;
- const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400&&old.tx===Math.round(target.x*2)&&old.tz===Math.round(target.z*2),mx=same?old.x:steering.x,mz=same?old.z:steering.z;
+ const angles=[0,12,-12,25,-25,40,-40,58,-58,78,-78,102,-102,132,-132,180],now=performance.now(),old=ud._steerMemory,same=old&&now-old.time<1400,mx=same?old.x:steering.x,mz=same?old.z:steering.z;
  let selected=null;
  for(let i=0;i<angles.length;i++){const a=angles[i]*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),vx=steering.x*c-steering.z*sn,vz=steering.x*sn+steering.z*c;if(!clear(p.x+vx*step,p.z+vz*step,.48,p.x,p.z))continue;const score=vx*steering.x*1.15+(vx*repulsion.x+vz*repulsion.z)*.8+(vx*mx+vz*mz)*.48-i*.00001;if(!selected||score>selected.score)selected={x:vx,z:vz,score}}
  if(!selected){document.getElementById('status').textContent='STEERMEMORY: BLOCKED';anim('run');return}
