@@ -150,8 +150,8 @@ function locustSphereEdgeDirection(actor,gx,gz){
  if(dist<=1.7){monster.rotation.y=Math.atan2(dx,dz);caught();return}
  if(dist<.001)return;
  const fd=Math.max(0,Math.min(dt,.05)),step=Math.min(7*fd,Math.max(0,dist-.8));if(step<=.0001)return;
- const direction=locustSphereEdgeDirection(monster,dx/dist,dz/dist),moved=locustSlideMove(p,direction.x*step,direction.z*step,.48);
- if(!moved){monster.userData.locustSteeringMode='SPHERE_BOUNDARY_BLOCKED';document.getElementById('status').textContent='SPHERE BOUNDARY BLOCKED';anim('run');return}
+ const direction=locustSphereEdgeDirection(monster,dx/dist,dz/dist);
+ p.x+=direction.x*step;p.z+=direction.z*step;
  const ud=monster.userData||(monster.userData={});ud._steerMemory=null;ud.locustSteeringMode='SPHERE_BOUNDARY_GUIDANCE';
  monster.rotation.y=Math.atan2(direction.x,direction.z);updatePerlinGizmo(monster,direction.x,direction.z);anim('run');
  document.getElementById('status').textContent='SPHERE BOUNDARY · LEFT/RIGHT TANGENT';
