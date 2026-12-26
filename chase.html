@@ -289,9 +289,9 @@ function midpointNavigate(dt){
  const travel=Math.min(7*fd,gd);if(travel<=.0001)return;
  const bx=p.x,bz=p.z,moved=locustSlideMove(p,gx/gd*travel,gz/gd*travel,.48),ax=p.x-bx,az=p.z-bz,actual=Math.hypot(ax,az);
  if(!moved||actual<.002){ud.locustSteeringMode='CANDIDATE_BLOCKED';return}
- ud.locustSteeringMode=goal.locked?'LOCKED_13_CANDIDATE':'DIRECT_CHASE';ud.collisionResolved=actual+1e-4<travel;
+ ud.locustSteeringMode=goal.blocked?'OBJECT_NODE_'+(goal.nodeIndex+1)+'_OF_3':'DIRECT_CHASE';ud.collisionResolved=actual+1e-4<travel;
  monster.rotation.y=Math.atan2(ax,az);updateTangentGizmo(monster,ax/(actual||1),az/(actual||1));anim('run');
- document.getElementById('status').textContent=goal.locked?'13 CANDIDATE LOCK':'DIRECT CHASE';
+ document.getElementById('status').textContent=goal.blocked?'OBJECT NODES · '+(goal.nodeIndex+1)+'/3':'DIRECT CHASE';
 }
 
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
@@ -486,11 +486,12 @@ function npcObjectVectorNodeTarget(root,targetX,targetZ,radius,source,shape='box
   const relX=cx-p.x,relZ=cz-p.z,along=relX*fx+relZ*fz,side=relX*px+relZ*pz;
   const halfForward=Math.abs(fx)*hx+Math.abs(fz)*hz,halfSide=Math.abs(px)*hx+Math.abs(pz)*hz;
   const sign=side>=0?-1:1,offset=halfSide+pad;
-  return [
-   new THREE.Vector3(cx-fx*(halfForward+pad)+px*sign*offset,p.y,cz-fz*(halfForward+pad)+pz*sign*offset),
-   new THREE.Vector3(cx+px*sign*offset,p.y,cz+pz*sign*offset),
-   new THREE.Vector3(cx+fx*(halfForward+pad)+px*sign*offset,p.y,cz+fz*(halfForward+pad)+pz*sign*offset)
-  ];
+  // Three ordered Vector3 waypoints: approach/start, obstacle midpoint, exit/finish.
+  // The midpoint is offset to the safe flank of the object, never placed inside it.
+  const startNode=new THREE.Vector3(cx-fx*(halfForward+pad)+px*sign*offset,p.y,cz-fz*(halfForward+pad)+pz*sign*offset);
+  const objectMidpointNode=new THREE.Vector3(cx+px*sign*offset,p.y,cz+pz*sign*offset);
+  const finishNode=new THREE.Vector3(cx+fx*(halfForward+pad)+px*sign*offset,p.y,cz+fz*(halfForward+pad)+pz*sign*offset);
+  return [startNode,objectMidpointNode,finishNode];
  };
  let route=ud._npcObjectVectorRoute;
  if(!route||!nearby.includes(route.obstacleRef)||route.nodes?.some(v=>!v?.isVector3)||route.index>=3){
