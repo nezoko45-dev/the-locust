@@ -286,7 +286,7 @@ function midpointNavigate(dt){
  if(dist<.001||fd<=0)return;
  const ud=monster.userData||(monster.userData={}),goal=npcLockedCandidateTarget(monster,target.x,target.z,.48,obstacles,'circle');
  const gx=goal.x-p.x,gz=goal.z-p.z,gd=Math.hypot(gx,gz);if(gd<.001)return;
- const travel=Math.min(7*fd,gd-.05);if(travel<=.0001)return;
+ const travel=Math.min(7*fd,gd);if(travel<=.0001)return;
  const bx=p.x,bz=p.z,moved=locustSlideMove(p,gx/gd*travel,gz/gd*travel,.48),ax=p.x-bx,az=p.z-bz,actual=Math.hypot(ax,az);
  if(!moved||actual<.002){ud.locustSteeringMode='CANDIDATE_BLOCKED';return}
  ud.locustSteeringMode=goal.locked?'LOCKED_13_CANDIDATE':'DIRECT_CHASE';ud.collisionResolved=actual+1e-4<travel;
@@ -488,7 +488,7 @@ function npcLockedCandidateTarget(root,targetX,targetZ,radius,source,shape='box'
   for(const node of o._npcVectorNodes||[])candidates.push({...node,obstacleIndex:oi});
  }
  const lock=ud._npcCandidateLock;
- if(lock&&Math.hypot(lock.x-p.x,lock.z-p.z)>.34&&clearSegment(p.x,p.z,lock.x,lock.z)){
+ if(lock&&Math.hypot(lock.x-p.x,lock.z-p.z)>.08&&clearSegment(p.x,p.z,lock.x,lock.z)){
   ud._npcCandidateDiagnostics={detected:nearby.length,candidateCount:candidates.length,nodeCount:candidates.length,locked:true,range:8,sensor:'1m-dome-live',sensorY:sensorOrigin.y,lastSensorPosition:{x:sensorOrigin.x,z:sensorOrigin.z},candidates:candidates.map(c=>({x:c.x,z:c.z,clear:clearPoint(c.x,c.z),selected:Math.hypot(c.x-lock.x,c.z-lock.z)<.001,obstacleIndex:c.obstacleIndex,nodeIndex:c.index})),selected:{x:lock.x,z:lock.z,obstacleIndex:lock.obstacleIndex,nodeIndex:lock.nodeIndex}};
   npcCandidateGizmoRoots.add(root);npcCandidateGizmoUpdate(root,ud._npcCandidateDiagnostics);return {x:lock.x,z:lock.z,locked:true};
  }
@@ -496,7 +496,7 @@ function npcLockedCandidateTarget(root,targetX,targetZ,radius,source,shape='box'
  ud._npcCandidateDiagnostics={detected:nearby.length,candidateCount:candidates.length,nodeCount:candidates.length,locked:false,range:8,sensor:'1m-dome-live',sensorY:sensorOrigin.y,lastSensorPosition:{x:sensorOrigin.x,z:sensorOrigin.z},candidates:[],selected:null};
  if(!nearby.length){npcCandidateGizmoUpdate(root,ud._npcCandidateDiagnostics);return {x:targetX,z:targetZ,locked:false};}
  let best=null,bestScore=Infinity;
- for(const c of candidates){c.clear=clearPoint(c.x,c.z)&&clearSegment(p.x,p.z,c.x,c.z);if(!c.clear)continue;const score=Math.hypot(targetX-c.x,targetZ-c.z)+Math.hypot(c.x-p.x,c.z-p.z)*.0005;if(score<bestScore){bestScore=score;best=c;}}
+ for(const c of candidates){c.clear=clearPoint(c.x,c.z)&&Math.hypot(c.x-p.x,c.z-p.z)>.18&&clearSegment(p.x,p.z,c.x,c.z);if(!c.clear)continue;const score=Math.hypot(targetX-c.x,targetZ-c.z)+Math.hypot(c.x-p.x,c.z-p.z)*.0005;if(score<bestScore){bestScore=score;best=c;}}
  ud._npcCandidateDiagnostics.candidates=candidates.map(c=>({x:c.x,z:c.z,clear:!!c.clear,selected:!!best&&c===best,obstacleIndex:c.obstacleIndex,nodeIndex:c.index}));
  if(!best){npcCandidateGizmoUpdate(root,ud._npcCandidateDiagnostics);return {x:targetX,z:targetZ,locked:false};}
  ud._npcCandidateLock={x:best.x,z:best.z,createdAt:performance.now(),targetX,targetZ,obstacleIndex:best.obstacleIndex,nodeIndex:best.index};
