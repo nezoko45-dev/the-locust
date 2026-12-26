@@ -77,10 +77,13 @@ function makeLocustPositionNodes(o,x,z,tx,tz,r){
  locustPositionNodeIndex=passed?1:0;
 }
 
-function drawPositionNode(p,color,size=0.42){
- const x=p.x,z=p.z,y=.22;
- line(new THREE.Vector3(x-size,y,z),new THREE.Vector3(x+size,y,z),color);
- line(new THREE.Vector3(x,y,z-size),new THREE.Vector3(x,y,z+size),color);
+function drawPositionNode(p,color){
+ const sphere=new THREE.Mesh(
+  new THREE.SphereGeometry(.58,16,12),
+  new THREE.MeshBasicMaterial({color,wireframe:true,depthTest:false})
+ );
+ sphere.position.set(p.x,.7,p.z);
+ debugLines.add(sphere);
 }
 function killPlayer(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.2;status('THE LOCUST CAUGHT YOU');$('dead').style.display='grid'}
 function updateMonster(dt,t){
@@ -122,7 +125,7 @@ function updateMonster(dt,t){
    for(let i=locustPositionNodeIndex;i<3;i++){
     const n=locustPositionNodes[i],point=new THREE.Vector3(n.x,.45,n.z);
     line(previous,point,i===locustPositionNodeIndex?0xffd166:0x65ff9a);
-    drawPositionNode(n,i===locustPositionNodeIndex?0xffd166:0x65ff9a,.8);
+    drawPositionNode(n,i===locustPositionNodeIndex?0xffd166:0x65ff9a);
     previous=point;
    }
   }else line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
