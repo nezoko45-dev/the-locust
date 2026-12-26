@@ -55,19 +55,28 @@ function findLocustBlockingObject(x,z,tx,tz,r){
 }
 function makeLocustPositionNodes(o,x,z,tx,tz,r){
  const dx=tx-x,dz=tz-z,len=Math.hypot(dx,dz)||1,fx=dx/len,fz=dz/len;
- const sideX=-fz,sideZ=fx,clearance=o.r+r+1.15;
- let side=1;
- const aX=o.x+sideX*clearance,aZ=o.z+sideZ*clearance;
- const bX=o.x-sideX*clearance,bZ=o.z-sideZ*clearance;
- if(!clearAt(aX,aZ,r)&&clearAt(bX,bZ,r))side=-1;
- const start=new THREE.Vector3(o.x-fx*clearance,0,o.z-fz*clearance);
- const midpoint=new THREE.Vector3(o.x+sideX*clearance*side,0,o.z+sideZ*clearance*side);
- const finish=new THREE.Vector3(o.x+fx*clearance,0,o.z+fz*clearance);
- // If the NPC has already passed the start position, begin at the midpoint.
- const startDX=start.x-x,startDZ=start.z-z;
- locustPositionNodes=[start,midpoint,finish];
- locustPositionNodeIndex=(startDX*fx+startDZ*fz<0)?1:0;
+ const sideX=-fz,sideZ=fx,base=o.r+r+1.35;
+ let best=null,bestScore=-Infinity;
+ for(const side of [1,-1]){
+  for(const scale of [1,1.25,1.55,1.9]){
+   const clearance=base*scale;
+   const start=new THREE.Vector3(o.x-fx*clearance,0,o.z-fz*clearance);
+   const midpoint=new THREE.Vector3(o.x+sideX*clearance*side,0,o.z+sideZ*clearance*side);
+   const finish=new THREE.Vector3(o.x+fx*clearance,0,o.z+fz*clearance);
+   const points=[start,midpoint,finish];
+   const valid=points.every(p=>clearAt(p.x,p.z,r));
+   const score=(valid?10000:0)+(clearAt(midpoint.x,midpoint.z,r)?1000:0)-clearance;
+   if(score>bestScore){bestScore=score;best=points}
+   if(valid)break;
+  }
+  if(bestScore>=10000)break;
+ }
+ locustPositionNodes=best||[];
+ const start=locustPositionNodes[0];
+ const passed=start&&((start.x-x)*fx+(start.z-z)*fz<0);
+ locustPositionNodeIndex=passed?1:0;
 }
+
 function drawPositionNode(p,color,size=0.42){
  const x=p.x,z=p.z,y=.22;
  line(new THREE.Vector3(x-size,y,z),new THREE.Vector3(x+size,y,z),color);
@@ -87,25 +96,36 @@ function updateMonster(dt,t){
  let goalX=player.x,goalZ=player.z;
  if(locustPositionNodes.length){
   const node=locustPositionNodes[locustPositionNodeIndex];
-  if(node&&Math.hypot(node.x-px,node.z-pz)<.72){
+  if(node&&Math.hypot(node.x-px,node.z-pz)<.9){
    locustPositionNodeIndex++;
-   if(locustPositionNodeIndex>=locustPositionNodes.length){locustPositionNodes=[];locustPositionNodeIndex=0}
+   if(locustPositionNodeIndex>=3){locustPositionNodes=[];locustPositionNodeIndex=0}
   }
   if(locustPositionNodes.length){const next=locustPositionNodes[locustPositionNodeIndex];goalX=next.x;goalZ=next.z}
  }
  const gx=goalX-px,gz=goalZ-pz,gd=Math.hypot(gx,gz)||1,vx=gx/gd,vz=gz/gd;
- const [x,z]=moveActor(px,pz,vx*speed*dt,vz*speed*dt,.85);locust.position.x=x;locust.position.z=z;
+ const [x,z]=moveActor(px,pz,vx*speed*dt,vz*speed*dt,.85);
+ locust.position.x=x;locust.position.z=z;
+ // If an intervening object blocks a waypoint leg, discard and calculate a fresh
+ // three-position route from the Locust's actual current position.
+ if(Math.hypot(x-px,z-pz)<.0001&&locustPositionNodes.length){
+  locustPositionNodes=[];locustPositionNodeIndex=0;
+  const blocked=findLocustBlockingObject(px,pz,goalX,goalZ,.85);
+  if(blocked)makeLocustPositionNodes(blocked,px,pz,goalX,goalZ,.85);
+ }
  locust.rotation.y=Math.atan2(vx,vz);playAnim(hunting?'run':d>5?'walk':'idle');
+ if(locustPositionNodes.length)status('POSITION NODES · '+(locustPositionNodeIndex+1)+' / 3');
+ else status(hunting?'DIRECT PLAYER TRACKING':'STALKING');
+ debugLines.clear();
  if(debug){
-  debugLines.clear();
   if(locustPositionNodes.length){
-   const origin=new THREE.Vector3(px,.3,pz);
-   for(let i=locustPositionNodeIndex;i<locustPositionNodes.length;i++){
-    const n=locustPositionNodes[i],point=new THREE.Vector3(n.x,.3,n.z);
-    line(origin,point,i===locustPositionNodeIndex?0xffd166:0x65ff9a);
-    drawPositionNode(n,i===locustPositionNodeIndex?0xffd166:0x65ff9a);
+   let previous=new THREE.Vector3(px,.45,pz);
+   for(let i=locustPositionNodeIndex;i<3;i++){
+    const n=locustPositionNodes[i],point=new THREE.Vector3(n.x,.45,n.z);
+    line(previous,point,i===locustPositionNodeIndex?0xffd166:0x65ff9a);
+    drawPositionNode(n,i===locustPositionNodeIndex?0xffd166:0x65ff9a,.8);
+    previous=point;
    }
-  }else line(new THREE.Vector3(px,.3,pz),new THREE.Vector3(player.x,.3,player.z),hunting?0xff3333:0x65ff9a);
+  }else line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
  }
 }
 function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;if(started){camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);const f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));const move=new THREE.Vector3();if(keys.KeyW)move.add(f);if(keys.KeyS)move.sub(f);if(keys.KeyD)move.add(r);if(keys.KeyA)move.sub(r);if(move.lengthSq()){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?7.2:4.5)*dt);[player.x,player.z]=moveActor(player.x,player.z,move.x,move.z,.38)}camera.position.set(player.x,1.7,player.z);flashlight.position.set(0,0,0);updateChunks();updateMonster(dt,t);if(mixer)mixer.update(dt);if(dead&&t>=respawnAt){dead=false;$('dead').style.display='none';player.x=0;player.z=0;camera.position.set(0,1.7,0);spawnLocust();status('IT HAS FOUND YOU AGAIN')}}renderer.render(scene,camera)}
