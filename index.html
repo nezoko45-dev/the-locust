@@ -12,6 +12,33 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 const $=id=>document.getElementById(id),scene=new THREE.Scene();scene.background=new THREE.Color(0x07100c);scene.fog=new THREE.FogExp2(0x07100c,.017);
 const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.08,280);
 const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.appendChild(renderer.domElement);
+
+const thermalVisionRaycaster=new THREE.Raycaster();
+const thermalVisionFrustum=new THREE.Frustum();
+const thermalVisionProjection=new THREE.Matrix4();
+const thermalVisionSensors=new WeakMap();
+function thermalVisionSensor(actor){
+ if(!actor)return null;
+ let sensor=thermalVisionSensors.get(actor);
+ if(!sensor){
+  const camera=new THREE.PerspectiveCamera(118,1,.12,42);
+  camera.name='AI infrared perspective sensor';
+  const material=new THREE.ShaderMaterial({uniforms:{heat:{value:0.5}},vertexShader:'varying vec3 vNormal; void main(){vNormal=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'uniform float heat; varying vec3 vNormal; void main(){vec3 cold=vec3(0.035,0.12,0.95);vec3 warm=vec3(1.0,0.78,0.06);vec3 hot=vec3(1.0,0.025,0.015);vec3 c=heat<0.5?mix(cold,warm,heat*2.0):mix(warm,hot,(heat-0.5)*2.0);float shade=0.82+0.18*abs(normalize(vNormal).y);gl_FragColor=vec4(c*shade,1.0);}'});
+  sensor={camera,material};thermalVisionSensors.set(actor,sensor);
+  actor.userData||(actor.userData={});actor.userData.thermalVisionCamera=camera;actor.userData.thermalVisionShader=material;
+ }
+ const p=actor.position;sensor.camera.position.set(p.x,p.y+1.35,p.z);sensor.camera.rotation.order='YXZ';sensor.camera.rotation.set(0,actor.rotation?.y||0,0);sensor.camera.updateMatrixWorld(true);sensor.camera.updateProjectionMatrix();return sensor;
+}
+function thermalCanSee(actor,targetPosition,targetObject=null,heat='object'){
+ if(!actor?.position||!targetPosition)return false;
+ const sensor=thermalVisionSensor(actor),camera=sensor.camera;
+ const point=targetPosition.isVector3?targetPosition:new THREE.Vector3(targetPosition.x,targetPosition.y??1.1,targetPosition.z);
+ thermalVisionProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);thermalVisionFrustum.setFromProjectionMatrix(thermalVisionProjection);
+ if(!thermalVisionFrustum.containsPoint(point))return false;
+ const origin=camera.position,delta=point.clone().sub(origin),distance=delta.length();
+ if(distance>.12){thermalVisionRaycaster.set(origin,delta.normalize());thermalVisionRaycaster.far=Math.max(.12,distance-.28);const hits=thermalVisionRaycaster.intersectObjects(scene.children,true);const blocked=hits.some(hit=>{let node=hit.object;while(node){if(node===actor)return false;if(targetObject&&node===targetObject)return false;node=node.parent}return true});if(blocked)return false}
+ sensor.material.uniforms.heat.value=heat==='target'?1:heat==='object'?.48:.12;actor.userData.thermalHeatClass=heat==='target'?'red':heat==='object'?'yellow':'blue';return true;
+}
 scene.add(new THREE.HemisphereLight(0x9aaa9a,0x10150f,1.05));const moon=new THREE.DirectionalLight(0x9eafaa,.9);moon.position.set(-35,55,20);moon.castShadow=true;moon.shadow.mapSize.set(1024,1024);scene.add(moon);
 const flashlight=new THREE.SpotLight(0xdce8d6,0,38,Math.PI/7,.42,1.4);flashlight.position.set(0,0,0);flashlight.target.position.set(0,0,-1);camera.add(flashlight,flashlight.target);scene.add(camera);
 const groundMat=new THREE.MeshStandardMaterial({color:0x172019,roughness:1}),trunkMat=new THREE.MeshStandardMaterial({color:0x29251d,roughness:1}),leafMat=new THREE.MeshStandardMaterial({color:0x101b14,roughness:1}),rockMat=new THREE.MeshStandardMaterial({color:0x30352d,roughness:1});
@@ -208,10 +235,10 @@ function killPlayer(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.2;s
 function updateMonster(dt,t){
  if(!locust||!spawned||dead)return;
  const px=locust.position.x,pz=locust.position.z,dx=player.x-px,dz=player.z-pz,d=Math.hypot(dx,dz);
- if(d<23)lastSeen=t;
+ const canSeePlayer=thermalCanSee(locust,new THREE.Vector3(player.x,1.1,player.z),null,'target');if(canSeePlayer)lastSeen=t;
  if(d<2.2){attackCooldown-=dt;if(attackCooldown<=0){attackCooldown=1.4;playAnim('attack');killPlayer()}return}
- const hunting=t-lastSeen<12;monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
- sampleBridgeNavigate(locust,new THREE.Vector3(player.x,0,player.z),speed,dt,locustObstacleRecords(),.85,locustStep);playAnim(hunting?'run':d>5?'walk':'idle');
+ const hunting=canSeePlayer||t-lastSeen<12;monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
+ if(hunting)sampleBridgeNavigate(locust,new THREE.Vector3(player.x,0,player.z),speed,dt,locustObstacleRecords(),.85,locustStep);playAnim(hunting?'run':d>5?'walk':'idle');
  status(locust.userData?._sampleBridgeState?.waypoint?'SAMPLE BRIDGE ROUTE':hunting?'DIRECT PLAYER TRACKING':'SAMPLE ROUTE BLOCKED');
  debugLines.clear();
  if(debug)line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
