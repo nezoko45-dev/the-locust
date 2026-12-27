@@ -185,11 +185,6 @@ function setFOVDebug(show){
  if(show)drawSampleBridgeDebug();
 }
 
-function setFOVDebug(show){
- window.__fovShow=!!show;
- if(sampleBridgeDebugGroup)sampleBridgeDebugGroup.visible=!!show;
- if(show)drawSampleBridgeDebug();
-}
 
 function locustObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:o.r,key:o}))}
 function locustStep(dx,dz){const [x,z]=moveActor(locust.position.x,locust.position.z,dx,dz,.85);locust.position.x=x;locust.position.z=z}
