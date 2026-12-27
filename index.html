@@ -43,18 +43,33 @@ function moveActor(x,z,dx,dz,r){let nx=x+dx,nz=z+dz;if(clearAt(nx,nz,r))return [
 const locustSensorEvents=new THREE.EventDispatcher(),locustRayAngles=[-Math.PI/3,-Math.PI/6,0,Math.PI/6,Math.PI/3],locustRaycasters=locustRayAngles.map(()=>new THREE.Raycaster()),locustRayLength=9;
 const locustRayState=locustRayAngles.map((angle,index)=>({index,angle,object:null}));
 let locustSensorLock=null,locustSensorLockSide=0;
-locustSensorEvents.addEventListener('objectdetected',e=>{
- const q=locustRayState[e.rayIndex];if(!q)return;q.object=e.obstacle;
- if(locustSensorLock===null){
-  locustSensorLock=e.rayIndex;
-  if(e.rayIndex<2)locustSensorLockSide=1;
-  else if(e.rayIndex>2)locustSensorLockSide=-1;
-  else{const left=locustRayState[0].object||locustRayState[1].object,right=locustRayState[3].object||locustRayState[4].object;locustSensorLockSide=left&&!right?1:right&&!left?-1:1;}
+function acquireLocustSensorLock(){
+ if(locustSensorLock!==null&&locustRayState[locustSensorLock]?.object)return;
+ locustSensorLock=null;locustSensorLockSide=0;
+ // Keep the current detour ray locked until that exact ray becomes clear.
+ const blocked=locustRayState.filter(q=>q.object).sort((a,b)=>Math.abs(a.angle)-Math.abs(b.angle));
+ if(!blocked.length)return;
+ const q=blocked[0];locustSensorLock=q.index;
+ if(q.index<2)locustSensorLockSide=1;
+ else if(q.index>2)locustSensorLockSide=-1;
+ else{
+  const left=!!(locustRayState[0].object||locustRayState[1].object);
+  const right=!!(locustRayState[3].object||locustRayState[4].object);
+  locustSensorLockSide=left&&!right?1:right&&!left?-1:1;
  }
+}
+locustSensorEvents.addEventListener('objectdetected',e=>{
+ const q=locustRayState[e.rayIndex];if(!q)return;
+ q.object=e.obstacle;
+ // A newly detected obstacle cannot steal control from a still-blocked locked ray.
+ acquireLocustSensorLock();
 });
 locustSensorEvents.addEventListener('objectcleared',e=>{
- const q=locustRayState[e.rayIndex];if(!q)return;q.object=null;
+ const q=locustRayState[e.rayIndex];if(!q)return;
+ q.object=null;
+ // Only release/switch after the locked ray itself reports clear.
  if(locustSensorLock===e.rayIndex){locustSensorLock=null;locustSensorLockSide=0;}
+ acquireLocustSensorLock();
 });
 function updateLocustRays(){
  if(!locust)return;
