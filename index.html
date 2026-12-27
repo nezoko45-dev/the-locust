@@ -4,7 +4,7 @@
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e0e9df;font-family:Georgia,serif}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:24px;font-size:clamp(19px,3vw,32px);letter-spacing:.25em;text-shadow:0 2px 12px #000}#status{position:absolute;right:22px;top:22px;font:11px Arial;letter-spacing:.18em;color:#c2d4c1}#hint{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);font:12px/1.7 Arial;letter-spacing:.1em;text-align:center;color:#c0cbbb;text-shadow:0 2px 8px #000}#vignette{position:absolute;inset:0;background:radial-gradient(ellipse,transparent 34%,#000b 100%)}#start{position:fixed;inset:0;z-index:5;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#1b2a20ee,#020403fa)}#panel{max-width:610px;padding:32px}h1{font-weight:400;font-size:clamp(38px,8vw,74px);letter-spacing:.2em;margin:0 0 14px}p{font:14px/1.8 Arial;color:#bdc9bb}button{margin-top:18px;padding:13px 25px;border:1px solid #b8d4bd;background:#14251a;color:#e5f1e5;letter-spacing:.16em;font-weight:bold;cursor:pointer}#dead{display:none;position:fixed;inset:0;z-index:4;place-items:center;background:#080b09d9;text-align:center;font:24px Georgia}
 </style>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script></head>
-<body><div id="hud"><div id="title">THE LOCUST</div><div id="status">THE FOREST IS QUIET</div><div id="hint">W A S D — MOVE · MOUSE — LOOK · SHIFT — RUN · F — FLASHLIGHT · G — AI GIZMOS</div><div id="vignette"></div></div>
+<body><div id="hud"><div id="title">THE LOCUST</div><div id="status">THE FOREST IS QUIET</div><div id="hint">W A S D — MOVE · MOUSE — LOOK · SHIFT — RUN · F — FLASHLIGHT · G — FOV CONE</div><div id="vignette"></div></div>
 <div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Something is moving between the trees.<br>Find your way through the forest. Keep your light ready. Don't let it get close.</p><button id="begin">ENTER THE FOREST</button></div></div><div id="dead">THE LOCUST CAUGHT YOU<br><button id="return">RETURN TO THE FOREST</button></div>
 <script type="module">
 import * as THREE from 'three';
@@ -30,7 +30,7 @@ $('return').onclick=()=>{dead=false;$('dead').style.display='none';player.x=0;pl
 renderer.domElement.addEventListener('click',()=>{if(started&&!dead&&document.pointerLockElement!==renderer.domElement)lock()});
 document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===renderer.domElement);
 document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0018,-1.25,1.25)});
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat){flashOn=!flashOn;flashlight.intensity=flashOn?110:0}if(e.code==='KeyG'&&!e.repeat){debug=!debug;debugLines.visible=debug}});addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat){flashOn=!flashOn;flashlight.intensity=flashOn?110:0}if(e.code==='KeyG'&&!e.repeat){debug=!debug;debugLines.visible=debug;setFOVDebug(debug)}});addEventListener('keyup',e=>keys[e.code]=false);
 function status(s){$('status').textContent=s}
 const debugLines=new THREE.Group();scene.add(debugLines);let debug=false;
 function line(a,b,color){const geo=new THREE.BufferGeometry().setFromPoints([a,b]);const m=new THREE.Line(geo,new THREE.LineBasicMaterial({color,depthTest:false}));debugLines.add(m)}
@@ -39,56 +39,49 @@ const loader=new GLTFLoader();loader.load('./the_locust_with_light.glb',gltf=>{l
 function playAnim(type){if(!mixer)return;const names=Object.keys(actions);let key=names.find(n=>type==='attack'?/jump.?scare|jumpscare|attack|bite|strike/i.test(n):type==='run'?/run|crawl|charge/i.test(n):type==='walk'?/walk|move/i.test(n):/idle|stand/i.test(n))||names[0];if(!key)return;const next=actions[key];if(activeAction===next)return;next.reset().fadeIn(.2).play();activeAction?.fadeOut(.2);activeAction=next}
 function spawnLocust(){if(!locust)return;for(let i=0;i<50;i++){const a=Math.random()*Math.PI*2,r=23+Math.random()*25,x=player.x+Math.cos(a)*r,z=player.z+Math.sin(a)*r;if(clearAt(x,z,.9)){locust.position.set(x,0,z);spawned=true;monsterState='stalk';return}}locust.position.set(25,0,-25);spawned=true}
 function moveActor(x,z,dx,dz,r){let nx=x+dx,nz=z+dz;if(clearAt(nx,nz,r))return [nx,nz];if(clearAt(nx,z,r))x=nx;if(clearAt(x,nz,r))z=nz;return [x,z]}
-// Five forward-facing rays drive obstacle avoidance directly. No waypoint/node route is used.
-const locustSensorEvents=new THREE.EventDispatcher(),locustRayAngles=[-Math.PI/3,-Math.PI/6,0,Math.PI/6,Math.PI/3],locustRaycasters=locustRayAngles.map(()=>new THREE.Raycaster()),locustRayLength=9;
-const locustRayState=locustRayAngles.map((angle,index)=>({index,angle,object:null}));
-let locustSensorLock=null,locustSensorLockSide=0;
-function acquireLocustSensorLock(){
- if(locustSensorLock!==null&&locustRayState[locustSensorLock]?.object)return;
- locustSensorLock=null;locustSensorLockSide=0;
- // Keep the current detour ray locked until that exact ray becomes clear.
- const blocked=locustRayState.filter(q=>q.object).sort((a,b)=>Math.abs(a.angle)-Math.abs(b.angle));
- if(!blocked.length)return;
- const q=blocked[0];locustSensorLock=q.index;
- if(q.index<2)locustSensorLockSide=1;
- else if(q.index>2)locustSensorLockSide=-1;
- else{
-  const left=!!(locustRayState[0].object||locustRayState[1].object);
-  const right=!!(locustRayState[3].object||locustRayState[4].object);
-  locustSensorLockSide=left&&!right?1:right&&!left?-1:1;
- }
+
+function makeFOVSensor(actor,range=9,halfAngle=Math.PI/3){
+ const ud=actor.userData||(actor.userData={});
+ if(ud._fovSensor)return ud._fovSensor;
+ const group=new THREE.Group();group.name='FOV obstacle sensor (non-collidable)';group.position.set(0,0,0);
+ const mesh=new THREE.Mesh(new THREE.ConeGeometry(range*Math.tan(halfAngle),range,28,1,true),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false,wireframe:false}));
+ mesh.rotation.x=Math.PI/2;mesh.position.set(0,1.05,range/2);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=false;actor.add(group);
+ const events=new THREE.EventDispatcher(),active=new Map();
+ const sensor={group,events,active,range,halfAngle,update(records){
+  const yaw=actor.rotation?.y||0,fx=Math.sin(yaw),fz=Math.cos(yaw),seen=new Map();
+  for(const o of records||[]){if(!o)continue;const dx=o.x-actor.position.x,dz=o.z-actor.position.z,d=Math.hypot(dx,dz),rr=Math.max(0,o.r||0);
+   if(d>range+rr||d<.001)continue;
+   const dot=(dx*fx+dz*fz)/d;if(dot<Math.cos(halfAngle))continue;
+   seen.set(o.key??o,o);
+  }
+  for(const [key,o] of seen)if(!active.has(key)){active.set(key,o);events.dispatchEvent({type:'objectdetected',obstacle:o})}
+  for(const [key,o] of [...active])if(!seen.has(key)){active.delete(key);events.dispatchEvent({type:'objectleft',obstacle:o})}
+  return [...active.values()];
+ }};
+ ud._fovSensor=sensor;return sensor;
 }
-locustSensorEvents.addEventListener('objectdetected',e=>{
- const q=locustRayState[e.rayIndex];if(!q)return;
- q.object=e.obstacle;
- // A newly detected obstacle cannot steal control from a still-blocked locked ray.
- acquireLocustSensorLock();
-});
-locustSensorEvents.addEventListener('objectcleared',e=>{
- const q=locustRayState[e.rayIndex];if(!q)return;
- q.object=null;
- // Only release/switch after the locked ray itself reports clear.
- if(locustSensorLock===e.rayIndex){locustSensorLock=null;locustSensorLockSide=0;}
- acquireLocustSensorLock();
-});
-function updateLocustRays(){
- if(!locust)return;
- const origin=locust.position.clone();origin.y=1.15;
- const f=new THREE.Vector3(player.x-origin.x,0,player.z-origin.z);if(f.lengthSq()<.001)f.set(0,0,1);f.normalize();
- const yaw=Math.atan2(f.x,f.z);
- for(const q of locustRayState){
-  const a=yaw+q.angle,d=new THREE.Vector3(Math.sin(a),0,Math.cos(a)),ray=locustRaycasters[q.index];
-  ray.set(origin,d);ray.far=locustRayLength;
-  const hit=ray.intersectObjects([...loaded.values()],true).find(h=>h.object.userData.locustObstacle);
-  const obstacle=hit?.object.userData.locustObstacle||null;
-  if(obstacle!==q.object){if(obstacle)locustSensorEvents.dispatchEvent({type:'objectdetected',rayIndex:q.index,obstacle,object:hit.object});else if(q.object)locustSensorEvents.dispatchEvent({type:'objectcleared',rayIndex:q.index,obstacle:q.object});}
- }
+function fovPhysicsMove(actor,target,speed,dt,records,radius,moveStep){
+ const sensor=makeFOVSensor(actor),detected=sensor.update(records),p=actor.position;
+ if(!target||dt<=0)return false;
+ let dx=target.x-p.x,dz=target.z-p.z,dist=Math.hypot(dx,dz);
+ if(dist<.001)return false;
+ let sx=dx/dist,sz=dz/dist;
+ for(const o of detected){const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz)||.001,clearance=Math.max(.1,od-(o.r||0)-radius),weight=THREE.MathUtils.clamp((4.2-clearance)/4.2,0,1);sx+=ox/od*weight*1.8;sz+=oz/od*weight*1.8}
+ const sl=Math.hypot(sx,sz)||1;sx/=sl;sz/=sl;
+ const ud=actor.userData||(actor.userData={}),v=ud._fovVelocity||(ud._fovVelocity={x:0,z:0}),blend=Math.min(1,dt*8);
+ v.x+=(sx*speed-v.x)*blend;v.z+=(sz*speed-v.z)*blend;
+ const beforeX=p.x,beforeZ=p.z;moveStep(v.x*dt,v.z*dt);
+ const moved=Math.hypot(p.x-beforeX,p.z-beforeZ);
+ if(moved<.0005){v.x*=.35;v.z*=.35}
+ if(moved>.0001)actor.rotation.y=Math.atan2(p.x-beforeX,p.z-beforeZ);
+ return moved>.0001;
 }
-function locustSteeringDirection(px,pz){
- const dx=player.x-px,dz=player.z-pz;let angle=Math.atan2(dx,dz);
- if(locustSensorLock!==null&&locustRayState[locustSensorLock]?.object)angle+=locustSensorLockSide*.88;
- return new THREE.Vector3(Math.sin(angle),0,Math.cos(angle)).normalize();
+function setFOVDebug(show){
+ for(const root of scene.children){root.traverse?.(o=>{if(o.userData?._fovSensor)o.userData._fovSensor.group.visible=show})}
 }
+
+function locustObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:o.r,key:o}))}
+function locustStep(dx,dz){const [x,z]=moveActor(locust.position.x,locust.position.z,dx,dz,.85);locust.position.x=x;locust.position.z=z}
 function killPlayer(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.2;status('THE LOCUST CAUGHT YOU');$('dead').style.display='grid'}
 function updateMonster(dt,t){
  if(!locust||!spawned||dead)return;
@@ -96,12 +89,8 @@ function updateMonster(dt,t){
  if(d<23)lastSeen=t;
  if(d<2.2){attackCooldown-=dt;if(attackCooldown<=0){attackCooldown=1.4;playAnim('attack');killPlayer()}return}
  const hunting=t-lastSeen<12;monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
- updateLocustRays();
- const steer=locustSteeringDirection(px,pz),vx=steer.x,vz=steer.z;
- const [x,z]=moveActor(px,pz,vx*speed*dt,vz*speed*dt,.85);
- locust.position.x=x;locust.position.z=z;
- locust.rotation.y=Math.atan2(vx,vz);playAnim(hunting?'run':d>5?'walk':'idle');
- status(locustSensorLock!==null?'RAY AVOIDANCE · LOCKED '+(locustSensorLock+1)+'/5':hunting?'DIRECT PLAYER TRACKING':'STALKING');
+ fovPhysicsMove(locust,new THREE.Vector3(player.x,0,player.z),speed,dt,locustObstacleRecords(),.85,locustStep);playAnim(hunting?'run':d>5?'walk':'idle');
+ status(locust.userData?._fovSensor?.active.size?'FOV OBSTACLE DETECTED':hunting?'DIRECT PLAYER TRACKING':'STALKING');
  debugLines.clear();
  if(debug){
   const rayOrigin=new THREE.Vector3(px,.72,pz),rayForward=new THREE.Vector3(player.x-px,0,player.z-pz);if(rayForward.lengthSq()<.001)rayForward.set(0,0,1);rayForward.normalize();const rayYaw=Math.atan2(rayForward.x,rayForward.z);
