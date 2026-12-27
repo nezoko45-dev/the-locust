@@ -45,7 +45,7 @@ function makeFOVSensor(actor,range=9,halfAngle=Math.PI/3){
  if(ud._fovSensor)return ud._fovSensor;
  const group=new THREE.Group();group.name='FOV obstacle sensor (non-collidable)';group.position.set(0,0,0);
  const mesh=new THREE.Mesh(new THREE.ConeGeometry(range*Math.tan(halfAngle),range,28,1,true),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false,wireframe:false}));
- mesh.rotation.x=Math.PI/2;mesh.position.set(0,1.05,range/2);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=false;actor.add(group);
+ mesh.rotation.x=Math.PI/2;mesh.position.set(0,1.05,range/2);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=!!window.__fovShow;actor.add(group);
  const events=new THREE.EventDispatcher(),active=new Map();
  const sensor={group,events,active,range,halfAngle,update(records){
   const yaw=actor.rotation?.y||0,fx=Math.sin(yaw),fz=Math.cos(yaw),seen=new Map();
@@ -77,6 +77,7 @@ function fovPhysicsMove(actor,target,speed,dt,records,radius,moveStep){
  return moved>.0001;
 }
 function setFOVDebug(show){
+ window.__fovShow=!!show;
  for(const root of scene.children){root.traverse?.(o=>{if(o.userData?._fovSensor)o.userData._fovSensor.group.visible=show})}
 }
 
@@ -92,11 +93,7 @@ function updateMonster(dt,t){
  fovPhysicsMove(locust,new THREE.Vector3(player.x,0,player.z),speed,dt,locustObstacleRecords(),.85,locustStep);playAnim(hunting?'run':d>5?'walk':'idle');
  status(locust.userData?._fovSensor?.active.size?'FOV OBSTACLE DETECTED':hunting?'DIRECT PLAYER TRACKING':'STALKING');
  debugLines.clear();
- if(debug){
-  const rayOrigin=new THREE.Vector3(px,.72,pz),rayForward=new THREE.Vector3(player.x-px,0,player.z-pz);if(rayForward.lengthSq()<.001)rayForward.set(0,0,1);rayForward.normalize();const rayYaw=Math.atan2(rayForward.x,rayForward.z);
-  for(const sensor of locustRayState){const angle=rayYaw+sensor.angle,rayEnd=rayOrigin.clone().add(new THREE.Vector3(Math.sin(angle),0,Math.cos(angle)).multiplyScalar(locustRayLength));line(rayOrigin,rayEnd,sensor.object?0xff3b30:(sensor.index===2?0xffd166:0x4ca6ff));}
-  line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
- }
+ if(debug)line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
 }
 function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;if(started){camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);const f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));const move=new THREE.Vector3();if(keys.KeyW)move.add(f);if(keys.KeyS)move.sub(f);if(keys.KeyD)move.add(r);if(keys.KeyA)move.sub(r);if(move.lengthSq()){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?7.2:4.5)*dt);[player.x,player.z]=moveActor(player.x,player.z,move.x,move.z,.38)}camera.position.set(player.x,1.7,player.z);flashlight.position.set(0,0,0);updateChunks();updateMonster(dt,t);if(mixer)mixer.update(dt);if(dead&&t>=respawnAt){dead=false;$('dead').style.display='none';player.x=0;player.z=0;camera.position.set(0,1.7,0);spawnLocust();status('IT HAS FOUND YOU AGAIN')}}renderer.render(scene,camera)}
 updateChunks();tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
