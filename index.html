@@ -4,7 +4,7 @@
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e0e9df;font-family:Georgia,serif}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:24px;font-size:clamp(19px,3vw,32px);letter-spacing:.25em;text-shadow:0 2px 12px #000}#status{position:absolute;right:22px;top:22px;font:11px Arial;letter-spacing:.18em;color:#c2d4c1}#hint{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);font:12px/1.7 Arial;letter-spacing:.1em;text-align:center;color:#c0cbbb;text-shadow:0 2px 8px #000}#vignette{position:absolute;inset:0;background:radial-gradient(ellipse,transparent 34%,#000b 100%)}#start{position:fixed;inset:0;z-index:5;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#1b2a20ee,#020403fa)}#panel{max-width:610px;padding:32px}h1{font-weight:400;font-size:clamp(38px,8vw,74px);letter-spacing:.2em;margin:0 0 14px}p{font:14px/1.8 Arial;color:#bdc9bb}button{margin-top:18px;padding:13px 25px;border:1px solid #b8d4bd;background:#14251a;color:#e5f1e5;letter-spacing:.16em;font-weight:bold;cursor:pointer}#dead{display:none;position:fixed;inset:0;z-index:4;place-items:center;background:#080b09d9;text-align:center;font:24px Georgia}
 </style>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script></head>
-<body><div id="hud"><div id="title">THE LOCUST</div><div id="status">THE FOREST IS QUIET</div><div id="hint">W A S D — MOVE · MOUSE — LOOK · SHIFT — RUN · F — FLASHLIGHT · G — FOV CONE</div><div id="vignette"></div></div>
+<body><div id="hud"><div id="title">THE LOCUST</div><div id="status">THE FOREST IS QUIET</div><div id="hint">W A S D — MOVE · MOUSE — LOOK · SHIFT — RUN · F — FLASHLIGHT · G — FOV BALL</div><div id="vignette"></div></div>
 <div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Something is moving between the trees.<br>Find your way through the forest. Keep your light ready. Don't let it get close.</p><button id="begin">ENTER THE FOREST</button></div></div><div id="dead">THE LOCUST CAUGHT YOU<br><button id="return">RETURN TO THE FOREST</button></div>
 <script type="module">
 import * as THREE from 'three';
@@ -44,16 +44,15 @@ function makeFOVSensor(actor,range=6,halfAngle=Math.PI/7.2){
  const ud=actor.userData||(actor.userData={});
  if(ud._fovSensor)return ud._fovSensor;
  const group=new THREE.Group();group.name='FOV obstacle sensor (non-collidable)';group.position.set(0,0,0);
- const mesh=new THREE.Mesh(new THREE.ConeGeometry(range*Math.tan(halfAngle),range,28,1,true),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false,wireframe:false}));
- mesh.rotation.x=Math.PI/2;mesh.position.set(0,1.05,range/2);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=!!window.__fovShow;actor.add(group);
+ const mesh=new THREE.Mesh(new THREE.SphereGeometry(range,24,16),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.10,side:THREE.DoubleSide,depthWrite:false,wireframe:true}));
+ mesh.position.set(0,1.05,0);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=!!window.__fovShow;actor.add(group);
  const events=new THREE.EventDispatcher(),active=new Map(),eventObjects=new Map();
  events.addEventListener('objectdetected',e=>eventObjects.set(e.obstacle.key??e.obstacle,e.obstacle));
  events.addEventListener('objectleft',e=>eventObjects.delete(e.obstacle.key??e.obstacle));
  const sensor={group,events,active,range,halfAngle,update(records){
-  const yaw=actor.rotation?.y||0,fx=Math.sin(yaw),fz=Math.cos(yaw),seen=new Map();
+  const seen=new Map();
   for(const o of records||[]){if(!o)continue;const dx=o.x-actor.position.x,dz=o.z-actor.position.z,d=Math.hypot(dx,dz),rr=Math.max(0,o.r||0);
    if(d>range+rr||d<.001)continue;
-   const dot=(dx*fx+dz*fz)/d;if(dot<Math.cos(halfAngle))continue;
    seen.set(o.key??o,o);
   }
   for(const [key,o] of seen)if(!active.has(key)){active.set(key,o);events.dispatchEvent({type:'objectdetected',obstacle:o})}
