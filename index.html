@@ -174,7 +174,6 @@ function vectorNodeBuildRoute(p,target,obstacle,records,radius){
     const total=Math.hypot(node.x-p.x,node.z-p.z)+Math.hypot(target.x-node.x,target.z-node.z);
     candidates.push({nodes:[node],total});
    }
-  }
   if(candidates.length)break;
  }
  candidates.sort((a,b)=>a.total-b.total);
