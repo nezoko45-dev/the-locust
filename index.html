@@ -3,7 +3,7 @@
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e0e9df;font-family:Georgia,serif}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:24px;font-size:clamp(19px,3vw,32px);letter-spacing:.25em;text-shadow:0 2px 12px #000}#status{position:absolute;right:22px;top:22px;font:11px Arial;letter-spacing:.18em;color:#c2d4c1}#hint{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);font:12px/1.7 Arial;letter-spacing:.1em;text-align:center;color:#c0cbbb;text-shadow:0 2px 8px #000}#vignette{position:absolute;inset:0;background:radial-gradient(ellipse,transparent 34%,#000b 100%)}#start{position:fixed;inset:0;z-index:5;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#1b2a20ee,#020403fa)}#panel{max-width:610px;padding:32px}h1{font-weight:400;font-size:clamp(38px,8vw,74px);letter-spacing:.2em;margin:0 0 14px}p{font:14px/1.8 Arial;color:#bdc9bb}button{margin-top:18px;padding:13px 25px;border:1px solid #b8d4bd;background:#14251a;color:#e5f1e5;letter-spacing:.16em;font-weight:bold;cursor:pointer}#dead{display:none;position:fixed;inset:0;z-index:4;place-items:center;background:#080b09d9;text-align:center;font:24px Georgia}
 </style>
-<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script></head>
+<script type="importmap">{"imports":{"@recast-navigation/core":"https://unpkg.com/@recast-navigation/core@0.38.0/dist/index.mjs","@recast-navigation/wasm":"https://unpkg.com/@recast-navigation/wasm@0.38.0/dist/recast-navigation.wasm-compat.js","@recast-navigation/generators":"https://unpkg.com/@recast-navigation/generators@0.38.0/dist/index.mjs","@recast-navigation/three":"https://unpkg.com/@recast-navigation/three@0.38.0/dist/index.mjs","three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script></head>
 <body><div id="hud"><div id="title">THE LOCUST</div><div id="status">THE FOREST IS QUIET</div><div id="hint">W A S D — MOVE · MOUSE — LOOK · SHIFT — RUN · F — FLASHLIGHT · G — FOV BALL</div><div id="vignette"></div></div>
 <div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Something is moving between the trees.<br>Find your way through the forest. Keep your light ready. Don't let it get close.</p><button id="begin">ENTER THE FOREST</button></div></div><div id="dead">THE LOCUST CAUGHT YOU<br><button id="return">RETURN TO THE FOREST</button></div>
 <script type="module">
@@ -18,9 +18,9 @@ const flashlight=new THREE.SpotLight(0xdce8d6,0,38,Math.PI/7,.42,1.4);flashlight
 const groundMat=new THREE.MeshStandardMaterial({color:0x172019,roughness:1}),trunkMat=new THREE.MeshStandardMaterial({color:0x29251d,roughness:1}),leafMat=new THREE.MeshStandardMaterial({color:0x101b14,roughness:1}),rockMat=new THREE.MeshStandardMaterial({color:0x30352d,roughness:1});
 const CHUNK=42,loaded=new Map(),obstacles=[];let seedBase=0x9137;
 function hash(x,z,n=0){let v=Math.sin(x*127.1+z*311.7+n*74.7)*43758.5453;return v-Math.floor(v)}
-function makeTree(parent,x,z,s){const h=7+hash(x,z,s)*10,r=.3+hash(x,z,s+1)*.4;const trunk=new THREE.Mesh(new THREE.CylinderGeometry(r*.42,r,h,7),trunkMat);trunk.position.set(x,h/2,z);trunk.castShadow=true;parent.add(trunk);const treeObstacle={x:x+parent.position.x,z:z+parent.position.z,r:r+.45};trunk.userData.locustObstacle=treeObstacle;obstacles.push(treeObstacle);parent.userData.obstacles.push(treeObstacle);const count=2+Math.floor(hash(x,z,s+2)*3);for(let j=0;j<count;j++){const y=h*(.5+hash(x,z,s+10+j)*.45),a=hash(x,z,s+30+j)*Math.PI*2,len=2.5+hash(x,z,s+50+j)*4;const b=new THREE.Mesh(new THREE.CylinderGeometry(.05,.14,len,5),trunkMat);b.position.set(x+Math.cos(a)*len*.35,y,z+Math.sin(a)*len*.35);b.rotation.set(Math.sin(a)*.6,0,-Math.cos(a)*.6);parent.add(b)}if(hash(x,z,s+4)>.15){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.5+hash(x,z,s+5)*2,1),leafMat);crown.position.set(x,h*.9,z);crown.scale.set(1.2,.72,1.2);crown.castShadow=true;parent.add(crown)}}
-function makeChunk(cx,cz){const key=cx+','+cz;if(loaded.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);scene.add(g);g.userData.obstacles=[];const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);g.add(floor);for(let i=0;i<34;i++){const x=hash(cx*41+i,cz*67+i)*CHUNK,z=hash(cx*71+i,cz*19+i)*CHUNK;if(Math.hypot(cx*CHUNK+x,cz*CHUNK+z)<10)continue;makeTree(g,x,z,cx*931+cz*791+i)}for(let i=0;i<5;i++){const x=hash(cx*17+i,cz*29+i,9)*CHUNK,z=hash(cx*23+i,cz*31+i,8)*CHUNK;const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.5+hash(cx+i,cz,7)*1.2,0),rockMat);rock.position.set(x,.45,z);rock.scale.y=.65;g.add(rock);const rockObstacle={x:cx*CHUNK+x,z:cz*CHUNK+z,r:1.2};rock.userData.locustObstacle=rockObstacle;obstacles.push(rockObstacle);g.userData.obstacles.push(rockObstacle)}loaded.set(key,g)}
-function updateChunks(){const cx=Math.floor(player.x/CHUNK),cz=Math.floor(player.z/CHUNK);for(let x=cx-2;x<=cx+2;x++)for(let z=cz-2;z<=cz+2;z++)makeChunk(x,z);for(const [k,g] of loaded){const [x,z]=k.split(',').map(Number);if(Math.abs(x-cx)>3||Math.abs(z-cz)>3){scene.remove(g);for(const obstacle of g.userData.obstacles||[]){const i=obstacles.indexOf(obstacle);if(i>=0)obstacles.splice(i,1)}loaded.delete(k)}}}
+function makeTree(parent,x,z,s){const h=7+hash(x,z,s)*10,r=.3+hash(x,z,s+1)*.4;const trunk=new THREE.Mesh(new THREE.CylinderGeometry(r*.42,r,h,7),trunkMat);trunk.position.set(x,h/2,z);trunk.castShadow=true;parent.add(trunk);trunk.userData.recastObstacle=true;const treeObstacle={x:x+parent.position.x,z:z+parent.position.z,r:r+.45};trunk.userData.locustObstacle=treeObstacle;obstacles.push(treeObstacle);parent.userData.obstacles.push(treeObstacle);const count=2+Math.floor(hash(x,z,s+2)*3);for(let j=0;j<count;j++){const y=h*(.5+hash(x,z,s+10+j)*.45),a=hash(x,z,s+30+j)*Math.PI*2,len=2.5+hash(x,z,s+50+j)*4;const b=new THREE.Mesh(new THREE.CylinderGeometry(.05,.14,len,5),trunkMat);b.position.set(x+Math.cos(a)*len*.35,y,z+Math.sin(a)*len*.35);b.rotation.set(Math.sin(a)*.6,0,-Math.cos(a)*.6);parent.add(b)}if(hash(x,z,s+4)>.15){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.5+hash(x,z,s+5)*2,1),leafMat);crown.position.set(x,h*.9,z);crown.scale.set(1.2,.72,1.2);crown.castShadow=true;parent.add(crown)}}
+function makeChunk(cx,cz){const key=cx+','+cz;if(loaded.has(key))return;const g=new THREE.Group();g.position.set(cx*CHUNK,0,cz*CHUNK);scene.add(g);g.userData.obstacles=[];const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(CHUNK/2,-.08,CHUNK/2);floor.userData.recastWalkable=true;g.add(floor);for(let i=0;i<34;i++){const x=hash(cx*41+i,cz*67+i)*CHUNK,z=hash(cx*71+i,cz*19+i)*CHUNK;if(Math.hypot(cx*CHUNK+x,cz*CHUNK+z)<10)continue;makeTree(g,x,z,cx*931+cz*791+i)}for(let i=0;i<5;i++){const x=hash(cx*17+i,cz*29+i,9)*CHUNK,z=hash(cx*23+i,cz*31+i,8)*CHUNK;const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.5+hash(cx+i,cz,7)*1.2,0),rockMat);rock.position.set(x,.45,z);rock.scale.y=.65;g.add(rock);rock.userData.recastObstacle=true;const rockObstacle={x:cx*CHUNK+x,z:cz*CHUNK+z,r:1.2};rock.userData.locustObstacle=rockObstacle;obstacles.push(rockObstacle);g.userData.obstacles.push(rockObstacle)}loaded.set(key,g);scheduleRecastNavigationRebuild()}
+function updateChunks(){const cx=Math.floor(player.x/CHUNK),cz=Math.floor(player.z/CHUNK);for(let x=cx-2;x<=cx+2;x++)for(let z=cz-2;z<=cz+2;z++)makeChunk(x,z);for(const [k,g] of loaded){const [x,z]=k.split(',').map(Number);if(Math.abs(x-cx)>3||Math.abs(z-cz)>3){scene.remove(g);for(const obstacle of g.userData.obstacles||[]){const i=obstacles.indexOf(obstacle);if(i>=0)obstacles.splice(i,1)}loaded.delete(k)}}scheduleRecastNavigationRebuild()}
 const floorGeometry=new THREE.PlaneGeometry(1,1);
 function clearAt(x,z,r){for(const o of obstacles){const dx=x-o.x,dz=z-o.z,min=r+o.r;if(dx*dx+dz*dz<min*min)return false}return true}
 let yaw=0,pitch=0,locked=false,started=false,flashOn=false,dead=false,respawnAt=0;
@@ -41,7 +41,74 @@ function playAnim(type){if(!mixer)return;const names=Object.keys(actions);let ke
 function spawnLocust(){if(!locust)return;for(let i=0;i<50;i++){const a=Math.random()*Math.PI*2,r=23+Math.random()*25,x=player.x+Math.cos(a)*r,z=player.z+Math.sin(a)*r;if(clearAt(x,z,.9)){locust.position.set(x,0,z);spawned=true;monsterState='stalk';return}}locust.position.set(25,0,-25);spawned=true}
 function moveActor(x,z,dx,dz,r){let nx=x+dx,nz=z+dz;if(clearAt(nx,nz,r))return [nx,nz];if(clearAt(nx,z,r))x=nx;if(clearAt(x,nz,r))z=nz;return [x,z]}
 
+
+const recastNavigation={ready:false,query:null,buildTimer:0,version:0,agentRadius:.42};
+async function bootRecastNavigation(){
+ try{
+  const [core,generators,threeHelpers]=await Promise.all([
+   import('@recast-navigation/core'),import('@recast-navigation/generators'),import('@recast-navigation/three')
+  ]);
+  await core.init();
+  recastNavigation.NavMeshQuery=core.NavMeshQuery;
+  recastNavigation.generateSoloNavMesh=generators.generateSoloNavMesh;
+  recastNavigation.getPositionsAndIndices=threeHelpers.getPositionsAndIndices;
+  recastNavigation.ready=true;
+  rebuildRecastNavigation();
+ }catch(error){console.error('Recast Navigation failed to initialize:',error);recastNavigation.error=String(error)}
+}
+function rebuildRecastNavigation(){
+ if(!recastNavigation.ready||!scene)return false;
+ const meshes=[];
+ scene.traverse(o=>{if(o.isMesh&&o.visible&&(o.userData.recastWalkable||o.userData.recastObstacle))meshes.push(o)});
+ if(!meshes.some(o=>o.userData.recastWalkable))return false;
+ try{
+  const [positions,indices]=recastNavigation.getPositionsAndIndices(meshes);
+  const cellSize=.2,cellHeight=.2;
+  const result=recastNavigation.generateSoloNavMesh(positions,indices,{
+   cs:cellSize,ch:cellHeight,walkableRadius:Math.ceil(recastNavigation.agentRadius/cellSize),
+   walkableHeight:Math.ceil(1.8/cellHeight),walkableClimb:Math.floor(.35/cellHeight)
+  });
+  if(!result?.success||!result.navMesh){console.warn('Recast navmesh build did not succeed');return false}
+  recastNavigation.navMesh=result.navMesh;
+  recastNavigation.query=new recastNavigation.NavMeshQuery(result.navMesh);
+  recastNavigation.version++;
+  return true;
+ }catch(error){console.error('Recast navmesh build failed:',error);return false}
+}
+function scheduleRecastNavigationRebuild(){
+ if(!recastNavigation.ready)return;
+ clearTimeout(recastNavigation.buildTimer);
+ recastNavigation.buildTimer=setTimeout(()=>rebuildRecastNavigation(),500);
+}
+function moveWithRecast(actor,target,speed,dt,moveStep){
+ if(!recastNavigation.query||!actor?.position||!target||dt<=0)return null;
+ const p=actor.position,ud=actor.userData||(actor.userData={}),now=performance.now();
+ let cache=ud._recastPath;
+ if(!cache||cache.version!==recastNavigation.version||now-cache.at>360||
+    Math.hypot(cache.tx-target.x,cache.tz-target.z)>1.15){
+  try{
+   const start=recastNavigation.query.findClosestPoint({x:p.x,y:p.y,z:p.z});
+   const end=recastNavigation.query.findClosestPoint({x:target.x,y:target.y||0,z:target.z});
+   if(!start?.success||!end?.success){ud._recastPath=null;return false}
+   const found=recastNavigation.query.computePath(start.point,end.point);
+   if(!found?.success||!found.path||found.path.length<2){ud._recastPath=null;return false}
+   cache=ud._recastPath={at:now,tx:target.x,tz:target.z,version:recastNavigation.version,path:found.path,index:1};
+  }catch(error){ud._recastPath=null;return false}
+ }
+ const path=cache.path;
+ while(cache.index<path.length-1&&Math.hypot(path[cache.index].x-p.x,path[cache.index].z-p.z)<.65)cache.index++;
+ const waypoint=path[Math.min(cache.index,path.length-1)];
+ let dx=waypoint.x-p.x,dz=waypoint.z-p.z,d=Math.hypot(dx,dz);
+ if(d<.08)return false;
+ const step=Math.min(d,Math.max(0,speed)*dt),beforeX=p.x,beforeZ=p.z;
+ moveStep(dx/d*step,dz/d*step);
+ const moved=Math.hypot(p.x-beforeX,p.z-beforeZ);
+ if(moved>.0001){if(actor.rotation)actor.rotation.y=Math.atan2(p.x-beforeX,p.z-beforeZ);ud._recastNavigation={active:true,waypoint:cache.index,pathLength:path.length};return true}
+ return false;
+}
+
 function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
+  if(recastNavigation.ready){const recastMoved=moveWithRecast(actor,target,speed,dt,moveStep);return recastMoved===null?false:recastMoved;}
  if(!actor?.position||!target||dt<=0||typeof moveStep!=='function')return false;
  const p=actor.position,ud=actor.userData||(actor.userData={});
  const dx=target.x-p.x,dz=target.z-p.z,distance=Math.hypot(dx,dz);
@@ -225,5 +292,5 @@ function updateMonster(dt,t){
  if(debug)line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
 }
 function tick(){requestAnimationFrame(tick);const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;if(started){camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);const f=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),r=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));const move=new THREE.Vector3();if(keys.KeyW)move.add(f);if(keys.KeyS)move.sub(f);if(keys.KeyD)move.add(r);if(keys.KeyA)move.sub(r);if(move.lengthSq()){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?7.2:4.5)*dt);[player.x,player.z]=moveActor(player.x,player.z,move.x,move.z,.38)}camera.position.set(player.x,1.7,player.z);flashlight.position.set(0,0,0);updateChunks();updateMonster(dt,t);if(mixer)mixer.update(dt);if(dead&&t>=respawnAt){dead=false;$('dead').style.display='none';player.x=0;player.z=0;camera.position.set(0,1.7,0);spawnLocust();status('IT HAS FOUND YOU AGAIN')}}renderer.render(scene,camera)}
-updateChunks();tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+updateChunks();bootRecastNavigation();tick();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 </script></body></html>
