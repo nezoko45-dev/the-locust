@@ -45,8 +45,8 @@ let locustPositionNodes=[],locustPositionNodeIndex=0,locustRouteSide=0;
 const locustSensorEvents=new THREE.EventDispatcher(),locustRayAngles=[-Math.PI/3,-Math.PI/6,0,Math.PI/6,Math.PI/3],locustRaycasters=locustRayAngles.map(()=>new THREE.Raycaster()),locustRayLength=9;
 const locustRayState=locustRayAngles.map((angle,index)=>({index,angle,object:null}));
 let locustSensorLock=null,locustSensorLockSide=0;
-locustSensorEvents.addEventListener('objectdetected',e=>{const q=locustRayState[e.rayIndex];if(!q)return;q.object=e.obstacle;if(locustSensorLock===null){locustSensorLock=e.rayIndex;locustSensorLockSide=e.rayIndex<2?1:e.rayIndex>2?-1:0;}});
-locustSensorEvents.addEventListener('objectcleared',e=>{const q=locustRayState[e.rayIndex];if(!q)return;q.object=null;if(locustSensorLock===e.rayIndex){locustSensorLock=null;locustSensorLockSide=0;locustRouteSide=0;}});
+locustSensorEvents.addEventListener('objectdetected',e=>{const q=locustRayState[e.rayIndex];if(!q)return;q.object=e.obstacle;if(locustSensorLock===null){locustSensorLock=e.rayIndex;locustSensorLockSide=e.rayIndex<2?1:e.rayIndex>2?-1:0;locustPositionNodes=[];locustPositionNodeIndex=0;}});
+locustSensorEvents.addEventListener('objectcleared',e=>{const q=locustRayState[e.rayIndex];if(!q)return;q.object=null;if(locustSensorLock===e.rayIndex){locustSensorLock=null;locustSensorLockSide=0;locustRouteSide=0;locustPositionNodes=[];locustPositionNodeIndex=0;}});
 function updateLocustRays(){if(!locust)return;const origin=locust.position.clone();origin.y=1.15;const f=new THREE.Vector3(player.x-origin.x,0,player.z-origin.z);if(f.lengthSq()<.001)f.set(0,0,1);f.normalize();const yaw=Math.atan2(f.x,f.z);for(const q of locustRayState){const a=yaw+q.angle,d=new THREE.Vector3(Math.sin(a),0,Math.cos(a));const ray=locustRaycasters[q.index];ray.set(origin,d);ray.far=locustRayLength;const hit=ray.intersectObjects([...loaded.values()],true).find(h=>h.object.userData.locustObstacle);const obstacle=hit?.object.userData.locustObstacle||null;if(obstacle!==q.object){if(obstacle)locustSensorEvents.dispatchEvent({type:'objectdetected',rayIndex:q.index,obstacle,object:hit.object});else if(q.object)locustSensorEvents.dispatchEvent({type:'objectcleared',rayIndex:q.index,obstacle:q.object});}}}
 function findLocustBlockingObject(x,z,tx,tz,r){
  const vx=tx-x,vz=tz-z,len2=vx*vx+vz*vz;if(len2<.001)return null;
@@ -127,6 +127,7 @@ function updateMonster(dt,t){
  else status(hunting?'DIRECT PLAYER TRACKING':'STALKING');
  debugLines.clear();
  if(debug){
+  const rayOrigin=new THREE.Vector3(px,.72,pz),rayForward=new THREE.Vector3(player.x-px,0,player.z-pz);if(rayForward.lengthSq()<.001)rayForward.set(0,0,1);rayForward.normalize();const rayYaw=Math.atan2(rayForward.x,rayForward.z);for(const sensor of locustRayState){const angle=rayYaw+sensor.angle,rayEnd=rayOrigin.clone().add(new THREE.Vector3(Math.sin(angle),0,Math.cos(angle)).multiplyScalar(locustRayLength));line(rayOrigin,rayEnd,sensor.object?0xff3b30:(sensor.index===2?0xffd166:0x4ca6ff));}
   if(locustPositionNodes.length){
    let previous=new THREE.Vector3(px,.45,pz);
    for(let i=locustPositionNodeIndex;i<3;i++){
