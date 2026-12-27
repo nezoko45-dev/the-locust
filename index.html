@@ -40,28 +40,7 @@ function playAnim(type){if(!mixer)return;const names=Object.keys(actions);let ke
 function spawnLocust(){if(!locust)return;for(let i=0;i<50;i++){const a=Math.random()*Math.PI*2,r=23+Math.random()*25,x=player.x+Math.cos(a)*r,z=player.z+Math.sin(a)*r;if(clearAt(x,z,.9)){locust.position.set(x,0,z);spawned=true;monsterState='stalk';return}}locust.position.set(25,0,-25);spawned=true}
 function moveActor(x,z,dx,dz,r){let nx=x+dx,nz=z+dz;if(clearAt(nx,nz,r))return [nx,nz];if(clearAt(nx,z,r))x=nx;if(clearAt(x,nz,r))z=nz;return [x,z]}
 
-function makeFOVSensor(actor,range=2,halfAngle=Math.PI/7.2){
- const ud=actor.userData||(actor.userData={});
- if(ud._fovSensor)return ud._fovSensor;
- const group=new THREE.Group();group.name='FOV obstacle sensor (non-collidable)';group.position.set(0,0,0);
- const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),new THREE.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.10,side:THREE.DoubleSide,depthWrite:false,wireframe:true}));
- mesh.scale.set(2,2,2);mesh.position.set(0,1.05,0);mesh.userData.nonCollidable=true;mesh.raycast=()=>{};group.add(mesh);group.visible=!!window.__fovShow;actor.add(group);
- const events=new THREE.EventDispatcher(),active=new Map(),eventObjects=new Map();
- events.addEventListener('objectdetected',e=>eventObjects.set(e.obstacle.key??e.obstacle,e.obstacle));
- events.addEventListener('objectleft',e=>eventObjects.delete(e.obstacle.key??e.obstacle));
- const sensor={group,events,active,range,halfAngle,update(records){
-  const seen=new Map();
-  for(const o of records||[]){if(!o)continue;const dx=o.x-actor.position.x,dz=o.z-actor.position.z,d=Math.hypot(dx,dz),rr=Math.max(0,o.r||0);
-   if(d>range||d<.001)continue;
-   seen.set(o.key??o,o);
-  }
-  for(const [key,o] of seen)if(!active.has(key)){active.set(key,o);events.dispatchEvent({type:'objectdetected',obstacle:o})}
-  for(const [key,o] of [...active])if(!seen.has(key)){active.delete(key);events.dispatchEvent({type:'objectleft',obstacle:o})}
-  return [...eventObjects.values()];
- }};
- ud._fovSensor=sensor;return sensor;
-}
-function fovPhysicsMove(actor,target,speed,dt,records,radius,moveStep){
+function gridBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
  return gridBridgeMove(actor,target,speed,dt,records,radius,moveStep);
 }
 const GRID_CELL_SIZE=1,GRID_RADIUS=9;
@@ -205,8 +184,8 @@ function updateMonster(dt,t){
  if(d<23)lastSeen=t;
  if(d<2.2){attackCooldown-=dt;if(attackCooldown<=0){attackCooldown=1.4;playAnim('attack');killPlayer()}return}
  const hunting=t-lastSeen<12;monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
- fovPhysicsMove(locust,new THREE.Vector3(player.x,0,player.z),speed,dt,locustObstacleRecords(),.85,locustStep);playAnim(hunting?'run':d>5?'walk':'idle');
- status(locust.userData?._fovSensor?.active.size?'FOV OBSTACLE DETECTED':hunting?'DIRECT PLAYER TRACKING':'STALKING');
+ gridBridgeNavigate(locust,new THREE.Vector3(player.x,0,player.z),speed,dt,locustObstacleRecords(),.85,locustStep);playAnim(hunting?'run':d>5?'walk':'idle');
+ status(locust.userData?._gridBridgeState?.path?.length?'GRID BRIDGE ROUTE':hunting?'DIRECT PLAYER TRACKING':'GRID ROUTE BLOCKED');
  debugLines.clear();
  if(debug)line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
 }
