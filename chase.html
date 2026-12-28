@@ -475,24 +475,6 @@ function locustVectorWaypoint(p,target){
  return null;
 }
 
-let tangentGizmosEnabled=false;
-const tangentGizmoArrows=new Map();
-function updateTangentGizmo(actor,vx,vz){
- if(!actor?.position||!Number.isFinite(vx)||!Number.isFinite(vz))return;
- let arrow=tangentGizmoArrows.get(actor);
- if(!arrow){
-  arrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,1),new THREE.Vector3(),4,0x55f5ff,.8,.38);
-  arrow.renderOrder=30;arrow.line.material.depthTest=false;arrow.cone.material.depthTest=false;scene.add(arrow);tangentGizmoArrows.set(actor,arrow);
- }
- arrow.position.set(actor.position.x,actor.position.y+.48,actor.position.z);
- arrow.setDirection(new THREE.Vector3(vx,0,vz).normalize());arrow.setLength(4,.8,.38);arrow.visible=tangentGizmosEnabled;
-}
-function toggleTangentGizmos(){
- tangentGizmosEnabled=!tangentGizmosEnabled;
- for(const arrow of tangentGizmoArrows.values())arrow.visible=tangentGizmosEnabled;
-}
-
-addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){toggleTangentGizmos();e.stopPropagation()}});
 addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){window.__fovShow=!window.__fovShow;setFOVDebug(window.__fovShow)}});
 /* Object-Field Steering: use forest-object footprints, repulsion, tangent flow, and collision-checked movement. */
 let steeringSphereGizmosVisible=false;const steeringSphereGizmoMeshes=new Set();addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){steeringSphereGizmosVisible=!steeringSphereGizmosVisible;for(const mesh of steeringSphereGizmoMeshes)mesh.visible=steeringSphereGizmosVisible}});
