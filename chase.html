@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Locust — New Chase Page</title><style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e4eee2;font-family:Arial}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:22px;letter-spacing:.2em;font-weight:bold;text-shadow:0 2px 8px #000}#status{position:absolute;right:22px;top:22px;font-size:11px;letter-spacing:.14em;text-shadow:0 2px 8px #000}#hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.1em;white-space:nowrap;text-shadow:0 2px 8px #000}#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:white}#start{position:fixed;inset:0;z-index:4;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#17231b,#020403 75%)}#panel{padding:30px}h1{font:normal clamp(38px,8vw,68px) Georgia;letter-spacing:.2em;margin:0 0 12px}p{font:13px/1.8 Arial;color:#aebcae}button{padding:13px 28px;margin:16px;background:#14251a;border:1px solid #9eb59c;color:white;letter-spacing:.16em;cursor:pointer}</style></head><body>
-<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with obstacle-aware vector flow-field steering.<br>Direction nodes guide the Locust around tree trunks toward the player.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
+<div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with obstacle-aware local 3D Vector3 sample navigation.<br>Direction nodes guide the Locust around tree trunks toward the player.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script type="module">
@@ -186,28 +186,94 @@ function vectorNodeFieldDirection(field,p,target){
  if(!Number.isFinite(len)||len<1e-6)return null;
  return {x:dx/len,z:dz/len};
 }
-function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){
+
+function vector3SampleNavMeshBuild(actor,target,records,radius){
+ const p=actor.position,shapes=vectorNodeShapes(records),padding=Math.max(.12,(Number(radius)||.4)*.95),nodes=[],seen=new Set();
+ const add=(x,y,z,kind)=>{
+  const key=Math.round(x*100)+':'+Math.round(y*100)+':'+Math.round(z*100);
+  if(seen.has(key)||vectorNodePointBlocked(x,z,shapes,.035))return;
+  seen.add(key);
+  const position=new THREE.Vector3(x,Number.isFinite(y)?y:p.y,z);
+  const tx=target.x-x,tz=target.z-z,tl=Math.hypot(tx,tz)||1;
+  nodes.push({position,x:position.x,y:position.y,z:position.z,kind,dx:tx/tl,dz:tz/tl});
+ };
+ // 25 floor samples cover a 16-by-16-unit patch centered on the NPC.
+ for(let iz=0;iz<5;iz++)for(let ix=0;ix<5;ix++)add(p.x+(ix-2)*4,p.y,p.z+(iz-2)*4,'floor');
+ // Add Vector3 samples around every nearby obstacle's expanded cutout perimeter.
+ for(const s of shapes){
+  if(Math.hypot(s.x-p.x,s.z-p.z)>13)continue;
+  for(let k=0;k<8;k++){
+   const a=k*Math.PI/4,c=Math.cos(a),sn=Math.sin(a);
+   const hx=Math.max(.2,s.hx+padding+.3),hz=Math.max(.2,s.hz+padding+.3);
+   const radial=Math.min(hx/Math.max(.001,Math.abs(c)),hz/Math.max(.001,Math.abs(sn)));
+   add(s.x+c*radial,p.y,s.z+sn*radial,'cutout');
+  }
+ }
+ // A nearby destination is also represented as a terminal sample.
+ const targetDistance=Math.hypot(target.x-p.x,target.z-p.z);
+ if(targetDistance<=8.5&&!vectorNodePathBlocked(p,target,shapes,padding))add(target.x,Number.isFinite(target.y)?target.y:p.y,target.z,'destination');
+ return {nodes,minX:p.x-8,maxX:p.x+8,minZ:p.z-8,maxZ:p.z+8,targetX:target.x,targetZ:target.z,builtAt:performance.now(),obstacleCount:(records||[]).length,shapes,radius,navigationType:'vector3-sampled-navmesh'};
+}
+function vector3SampleNavMeshWaypoint(field,actor,target,records,radius){
+ if(!field?.nodes?.length)return null;
+ const p=actor.position,shapes=field.shapes||vectorNodeShapes(records),padding=Math.max(.12,(Number(radius)||.4)*.95);
+ const blocker=vectorNodeFindBlocker(p,target,records,radius);
+ const lock=blocker?actor.userData?._vectorNodeSideLocks?.get(blocker.identity):null;
+ const tx=target.x-p.x,tz=target.z-p.z,tl=Math.hypot(tx,tz)||1,ux=tx/tl,uz=tz/tl;
+ let best=null,bestScore=Infinity;
+ for(const n of field.nodes){
+  const dx=n.x-p.x,dz=n.z-p.z,d=Math.hypot(dx,dz);
+  if(d<.35||d>7.1)continue;
+  if(vectorNodePathBlocked(p,n.position,shapes,padding))continue;
+  const remaining=Math.hypot(target.x-n.x,target.z-n.z);
+  let score=remaining+d*.14;
+  if((dx*ux+dz*uz)<-.1)score+=2.5;
+  if(!vectorNodePathBlocked(n.position,target,shapes,padding))score-=2.2;
+  if(blocker&&lock){
+   const side=(n.x-blocker.x)*(blocker.lx||0)+(n.z-blocker.z)*(blocker.lz||0);
+   if(side*lock.side<-.15)score+=5;
+   if(n.kind==='cutout')score-=.35;
+  }
+  if(score<bestScore){bestScore=score;best=n}
+ }
+ if(best)return best;
+ // If the local grid has no directly reachable sample, choose the closest clear cutout/floor sample.
+ for(const n of field.nodes){
+  const d=Math.hypot(n.x-p.x,n.z-p.z);
+  if(d<.35||d>10||vectorNodePathBlocked(p,n.position,shapes,padding))continue;
+  const score=Math.hypot(target.x-n.x,target.z-n.z)+d*.3;
+  if(score<bestScore){bestScore=score;best=n}
+ }
+ return best;
+}
+function moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=='function')return false;
- const p=actor.position,ud=actor.userData||(actor.userData={}),r=Math.max(.1,Number(radius)||.4);
+ const p=actor.position,ud=actor.userData||(actor.userData={}),r=Math.max(.1,Number(radius)||.4),now=performance.now();
  const actors=window.__vectorNodeActors||(window.__vectorNodeActors=[]);if(!actors.includes(actor))actors.push(actor);
  vectorNodeUpdateSideLocks(actor,p,target,records,r);
- const now=performance.now(),old=ud._vectorNodeField,tx=target.x-(old?.targetX??Infinity),tz=target.z-(old?.targetZ??Infinity);
- const outside=old&&(p.x<old.minX||p.x>old.maxX||p.z<old.minZ||p.z>old.maxZ);
- if(!old||now-old.builtAt>350||Math.hypot(tx,tz)>.65||outside||old.obstacleCount!==(records||[]).length){
-  ud._vectorNodeField=vectorNodeBuildField(actor,target,records,r); 
+ const old=ud._vectorNodeField,tx=target.x-(old?.targetX??Infinity),tz=target.z-(old?.targetZ??Infinity);
+ const movedFromBuild=old?Math.hypot(p.x-(old.originX??p.x),p.z-(old.originZ??p.z)):Infinity;
+ if(!old||now-old.builtAt>260||Math.hypot(tx,tz)>.7||movedFromBuild>1.35||old.obstacleCount!==(records||[]).length){
+  ud._vectorNodeField=vector3SampleNavMeshBuild(actor,target,records,r);
+  ud._vectorNodeField.originX=p.x;ud._vectorNodeField.originZ=p.z;
  }
- const field=ud._vectorNodeField,dir=vectorNodeFieldDirection(field,p,target);
- if(!dir)return false;
+ const field=ud._vectorNodeField,waypoint=vector3SampleNavMeshWaypoint(field,actor,target,records,r);
+ if(!waypoint)return false;
  if(window.__fovShow)drawSampleBridgeDebug();
- const d=Math.hypot(target.x-p.x,target.z-p.z);
- if(d<.045){ud._vectorNodeNavigation={active:false,arrived:true,mode:'flow-field',nodeCount:field.nodes.length};return false}
- const step=Math.min(Math.max(0,speed)*dt,d),beforeX=p.x,beforeZ=p.z;
- if(step>1e-6)moveStep(dir.x*step,dir.z*step);
+ const targetDistance=Math.hypot(target.x-p.x,target.z-p.z);
+ if(targetDistance<.06){ud._vectorNodeNavigation={active:false,arrived:true,mode:'vector3-sampled-navmesh',nodeCount:field.nodes.length};return false}
+ let wx=waypoint.x-p.x,wz=waypoint.z-p.z,wl=Math.hypot(wx,wz);
+ if(targetDistance<1.15&&!vectorNodePathBlocked(p,target,field.shapes,r*.95)){wx=target.x-p.x;wz=target.z-p.z;wl=targetDistance}
+ if(wl<1e-5)return false;
+ const dirX=wx/wl,dirZ=wz/wl,step=Math.min(Math.max(0,speed)*dt,wl),beforeX=p.x,beforeZ=p.z;
+ if(step>1e-6)moveStep(dirX*step,dirZ*step);
  const moved=Math.hypot(p.x-beforeX,p.z-beforeZ);
- if(actor.rotation)actor.rotation.y=Math.atan2(dir.x,dir.z);
- ud._vectorNodeNavigation={active:moved>.001,mode:'flow-field',nodeCount:field.nodes.length,stuck:moved<=.001};
+ if(actor.rotation)actor.rotation.y=Math.atan2(dirX,dirZ);
+ ud._vectorNodeNavigation={active:moved>.001,mode:'vector3-sampled-navmesh',nodeCount:field.nodes.length,floorSamples:25,cutoutSamples:field.nodes.filter(n=>n.kind==='cutout').length,waypoint:waypoint.kind,stuck:moved<=.001};
  return moved>.001;
 }
+
+function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){return moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveStep);}
 
 /* Independently moving obstacle rays. Each ray has its own phase and frequency. */
 // Optical flow from consecutive low-resolution depth frames; clear() remains the final collision gate.
