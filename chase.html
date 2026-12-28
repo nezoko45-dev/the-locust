@@ -312,6 +312,7 @@ function toggleTangentGizmos(){
 }
 
 addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){toggleTangentGizmos();e.stopPropagation()}});
+addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){window.__fovShow=!window.__fovShow;setFOVDebug(window.__fovShow)}});
 /* Object-Field Steering: use forest-object footprints, repulsion, tangent flow, and collision-checked movement. */
 let steeringSphereGizmosVisible=false;const steeringSphereGizmoMeshes=new Set();addEventListener('keydown',e=>{if(e.code==='KeyG'&&!e.repeat){steeringSphereGizmosVisible=!steeringSphereGizmosVisible;for(const mesh of steeringSphereGizmoMeshes)mesh.visible=steeringSphereGizmosVisible}});
 function steeringOvalContains(actor,ox,oz,margin=0){const yaw=actor?.rotation?.y||0,c=Math.cos(yaw),sn=Math.sin(yaw),localX=ox*c-oz*sn,localZ=ox*sn+oz*c,side=3.5+Math.max(0,margin),forward=5+Math.max(0,margin);return (localX*localX)/(side*side)+(localZ*localZ)/(forward*forward)<=1;}
