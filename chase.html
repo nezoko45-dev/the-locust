@@ -301,6 +301,7 @@ function moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveS
  let sumX=0,sumZ=0,totalWeight=0,activeNodes=0,orangeNodes=0;
  const influenceRadius=8.5,shapes=field.shapes||[];
  for(const n of field.nodes){
+  const baseX=target.x-n.x,baseZ=target.z-n.z,baseLen=Math.hypot(baseX,baseZ)||1;n.dx=baseX/baseLen;n.dz=baseZ/baseLen;
   const ax=n.x-p.x,az=n.z-p.z,d=Math.hypot(ax,az);
   if(d>influenceRadius||d<.08)continue;
   let vx=directX,vz=directZ,weight=Math.max(.08,1-d/influenceRadius);
@@ -323,6 +324,7 @@ function moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveS
    vx=nx/nl;vz=nz/nl;
    if(n.kind==='destination')weight*=1.35;
   }
+  n.dx=vx;n.dz=vz;
   // Nearby node vectors contribute to one resultant steering direction; node positions are not waypoints.
   sumX+=vx*weight;sumZ+=vz*weight;totalWeight+=weight;activeNodes++;
  }
@@ -343,12 +345,24 @@ function moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveS
 
 function drawSampleBridgeDebug(){
  if(!window.__fovShow)return;
- const now=performance.now();if(now-(window.__vectorNodeDebugAt||0)<180)return;window.__vectorNodeDebugAt=now;
  let group=window.__sampleBridgeDebugGroup;
- if(!group){group=new THREE.Group();group.name='Vector3 sampled navmesh nodes';scene.add(group);window.__sampleBridgeDebugGroup=group}
- while(group.children.length)group.remove(group.children[group.children.length-1]);
- const assets=window.__sampleNavDebugAssets||(window.__sampleNavDebugAssets={geometry:new THREE.SphereGeometry(.13,7,5),floor:new THREE.MeshBasicMaterial({color:0x43d9ff}),cutout:new THREE.MeshBasicMaterial({color:0xffb347}),goal:new THREE.MeshBasicMaterial({color:0x8cff78})});
- for(const actor of (window.__vectorNodeActors||[])){const field=actor?.userData?._vectorNodeField;if(!field?.nodes?.length)continue;for(const n of field.nodes){const mat=n.kind==='cutout'?assets.cutout:n.kind==='destination'?assets.goal:assets.floor;const dot=new THREE.Mesh(assets.geometry,mat);dot.position.copy(n.position);group.add(dot)}}
+ if(!group){group=new THREE.Group();group.name='Live Vector3 node direction gizmos';scene.add(group);window.__sampleBridgeDebugGroup=group}
+ while(group.children.length){const child=group.children[group.children.length-1];group.remove(child);if(child.geometry&&child.geometry!==window.__sampleNavDebugAssets?.geometry)child.geometry.dispose();if(child.material&&![window.__sampleNavDebugAssets?.floor,window.__sampleNavDebugAssets?.cutout,window.__sampleNavDebugAssets?.goal].includes(child.material))child.material.dispose()}
+ const assets=window.__sampleNavDebugAssets||(window.__sampleNavDebugAssets={geometry:new THREE.SphereGeometry(.11,7,5),floor:new THREE.MeshBasicMaterial({color:0x43d9ff}),cutout:new THREE.MeshBasicMaterial({color:0xffb347}),goal:new THREE.MeshBasicMaterial({color:0x8cff78})});
+ const actors=window.__vectorNodeActors||window.__sampleNavActors||[];
+ for(const actor of actors){
+  const field=actor?.userData?._vectorNodeField;if(!field?.nodes?.length)continue;
+  for(const n of field.nodes){
+   const mat=n.kind==='cutout'?assets.cutout:n.kind==='destination'?assets.goal:assets.floor;
+   const dot=new THREE.Mesh(assets.geometry,mat);dot.position.copy(n.position);group.add(dot);
+   const dx=Number(n.dx)||0,dz=Number(n.dz)||0,len=Math.hypot(dx,dz);
+   if(len>.001){
+    const origin=new THREE.Vector3(n.x,n.y+.2,n.z),direction=new THREE.Vector3(dx/len,0,dz/len);
+    const arrow=new THREE.ArrowHelper(direction,origin,1.35,n.kind==='cutout'?0xffb347:n.kind==='destination'?0x8cff78:0x43d9ff,.34,.2);
+    arrow.line.material.depthTest=false;arrow.cone.material.depthTest=false;arrow.renderOrder=20;group.add(arrow);
+   }
+  }
+ }
  group.visible=true;
 }
 function setFOVDebug(show){window.__fovShow=!!show;if(window.__sampleBridgeDebugGroup)window.__sampleBridgeDebugGroup.visible=!!show;if(show){window.__vectorNodeDebugAt=0;drawSampleBridgeDebug()}}
@@ -651,6 +665,7 @@ new GLTFLoader().load('./the_locust_with_light.glb',g=>{monster=new THREE.Group(
 function caught(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.5;const dx=player.x-monster.position.x,dz=player.z-monster.position.z;monster.rotation.y=Math.atan2(dx,dz);anim('attack',true);document.getElementById('status').textContent='THE LOCUST CAUGHT YOU'}
 function respawn(){dead=false;const a=Math.random()*Math.PI*2,d=50+Math.random()*35;player.set(monster.position.x+Math.cos(a)*d,1.7,monster.position.z+Math.sin(a)*d);camera.position.copy(player);yaw=Math.atan2(monster.position.x-player.x,monster.position.z-player.z);pitch=0;spawn();anim('run')}
 const fwd=new THREE.Vector3(),right=new THREE.Vector3(),move=new THREE.Vector3();
+ if(window.__fovShow)drawSampleBridgeDebug();
 let lastFrame=performance.now();function frame(){requestAnimationFrame(frame);const now=performance.now();if(now-lastFrame<1000/30)return;lastFrame=now;const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);fwd.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw));move.set(0,0,0);if(keys.KeyW)move.add(fwd);if(keys.KeyS)move.sub(fwd);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()&&!dead){move.normalize().multiplyScalar((keys.ShiftLeft||keys.ShiftRight?8:4.4)*dt);const x=player.x+move.x,z=player.z+move.z;if(clear(x,z,.38,player.x,player.z)){player.x=x;player.z=z}else{if(clear(x,player.z,.38,player.x,player.z))player.x=x;if(clear(player.x,z,.38,player.x,player.z))player.z=z}}camera.position.copy(player);floor.position.set(player.x,-.12,player.z);streamForestAround(player.x,player.z);if(dead&&t>=respawnAt)respawn();if(mixer)mixer.update(dt);midpointNavigate(dt);renderer.render(scene,camera)}
 frame();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
