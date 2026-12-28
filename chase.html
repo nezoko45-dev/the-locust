@@ -273,6 +273,17 @@ function moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveS
  return moved>.001;
 }
 
+function drawSampleBridgeDebug(){
+ if(!window.__fovShow)return;
+ const now=performance.now();if(now-(window.__vectorNodeDebugAt||0)<180)return;window.__vectorNodeDebugAt=now;
+ let group=window.__sampleBridgeDebugGroup;
+ if(!group){group=new THREE.Group();group.name='Vector3 sampled navmesh nodes';scene.add(group);window.__sampleBridgeDebugGroup=group}
+ while(group.children.length)group.remove(group.children[group.children.length-1]);
+ const assets=window.__sampleNavDebugAssets||(window.__sampleNavDebugAssets={geometry:new THREE.SphereGeometry(.13,7,5),floor:new THREE.MeshBasicMaterial({color:0x43d9ff}),cutout:new THREE.MeshBasicMaterial({color:0xffb347}),goal:new THREE.MeshBasicMaterial({color:0x8cff78})});
+ for(const actor of (window.__vectorNodeActors||[])){const field=actor?.userData?._vectorNodeField;if(!field?.nodes?.length)continue;for(const n of field.nodes){const mat=n.kind==='cutout'?assets.cutout:n.kind==='destination'?assets.goal:assets.floor;const dot=new THREE.Mesh(assets.geometry,mat);dot.position.copy(n.position);group.add(dot)}}
+ group.visible=true;
+}
+function setFOVDebug(show){window.__fovShow=!!show;if(window.__sampleBridgeDebugGroup)window.__sampleBridgeDebugGroup.visible=!!show;if(show){window.__vectorNodeDebugAt=0;drawSampleBridgeDebug()}}
 function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){return moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveStep);}
 
 /* Independently moving obstacle rays. Each ray has its own phase and frequency. */
