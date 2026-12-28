@@ -26,7 +26,7 @@ function createForestChunk(cx,cz){const key=cx+','+cz,trees=[],blockers=[],baseX
 function streamForestAround(x,z){const cx=Math.floor(x/CHUNK_SIZE),cz=Math.floor(z/CHUNK_SIZE);if(cx===lastChunkX&&cz===lastChunkZ)return false;lastChunkX=cx;lastChunkZ=cz;
  for(let dz=-CHUNK_RADIUS;dz<=CHUNK_RADIUS;dz++)for(let dx=-CHUNK_RADIUS;dx<=CHUNK_RADIUS;dx++){const key=(cx+dx)+','+(cz+dz);if(!forestChunks.has(key))createForestChunk(cx+dx,cz+dz)}
  for(const [key,chunk] of forestChunks){const [qx,qz]=key.split(',').map(Number);if(Math.abs(qx-cx)>CHUNK_RADIUS||Math.abs(qz-cz)>CHUNK_RADIUS){for(const obj of chunk.trees){scene.remove(obj);if(obj.geometry)obj.geometry.dispose()}forestChunks.delete(key);for(const blocker of chunk.blockers){removeObstacle(blocker);const at=obstacles.indexOf(blocker);if(at>=0)obstacles.splice(at,1)}}}
- rebuildLocustBlueMask();
+ // Vector flow-field steering replaces the obsolete blue walkable mask.
  return true;
 }
 
@@ -333,7 +333,7 @@ function ensureLocustSteeringSphere(actor,radius=.48){
 
 const npcFloorMaskRaycaster=new THREE.Raycaster();
 const npcFloorMaskDown=new THREE.Vector3(0,-1,0),npcFloorMaskOrigin=new THREE.Vector3();
-const npcFloorMaskObjectsNow=()=>{return locustBlueMask?.geometry?[locustBlueMask]:[];};
+const npcFloorMaskObjectsNow=()=>[];
 function npcThermalVisionSteer(root,targetX,targetZ,radius,desired,redHits){
  const p=root?.position,ud=root?.userData||(root&&(root.userData={})),masks=npcFloorMaskObjectsNow();
  if(!p||!desired)return {x:desired?.x||0,z:desired?.z||0,branch:false,waypointDistance:1};
