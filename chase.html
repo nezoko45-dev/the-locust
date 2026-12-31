@@ -4,6 +4,17 @@
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script type="module">
+function wallTangentRepulsionField(actor,p,target,records,radius,shapesOverride){
+ const dx=target.x-p.x,dz=target.z-p.z,d=Math.hypot(dx,dz)||1,gx=dx/d,gz=dz/d,shapes=shapesOverride||vectorNodeShapes(records||[]),ud=actor.userData||(actor.userData={});
+ const body=Math.max(.15,Number(radius)||.4),range=7.5;let nearest=null,nearestClearance=Infinity,nearestNX=0,nearestNZ=0;const prepared=[];
+ for(const shape of shapes){const qx=Math.max(shape.x-shape.hx,Math.min(p.x,shape.x+shape.hx)),qz=Math.max(shape.z-shape.hz,Math.min(p.z,shape.z+shape.hz));let nx=p.x-qx,nz=p.z-qz,gap=Math.hypot(nx,nz);if(gap<.0001){nx=p.x-shape.x;nz=p.z-shape.z;gap=Math.hypot(nx,nz)||1}nx/=gap;nz/=gap;const clearance=Math.max(0,gap-body);if(clearance>=range)continue;const q=1-clearance/range,w=q*q/(.35+clearance);prepared.push({shape,nx,nz,w});if(clearance<nearestClearance){nearestClearance=clearance;nearest=shape;nearestNX=nx;nearestNZ=nz}}
+ let side=ud._wallFieldSide||0;const blockerKey=nearest&&(nearest.record?.uuid||nearest.uuid||nearest.id||nearest);
+ if(nearest){if(ud._wallFieldBlocker!==blockerKey||!side){const align=(-nearestNZ)*gx+nearestNX*gz;side=align>=0?1:-1;ud._wallFieldSide=side;ud._wallFieldBlocker=blockerKey}}else{ud._wallFieldBlocker=null;ud._wallFieldSide=0;side=0}
+ let tx=0,tz=0,total=0;if(side)for(const item of prepared){const ax=-item.nz*side,az=item.nx*side;tx+=ax*item.w;tz+=az*item.w;total+=item.w}
+ const tl=Math.hypot(tx,tz);let vx=gx,vz=gz,strength=0;if(tl>.00001){tx/=tl;tz/=tl;strength=Math.min(.72,total*.34);vx=gx*(1-strength)+tx*strength;vz=gz*(1-strength)+tz*strength}
+ const len=Math.hypot(vx,vz)||1;return{x:vx/len,z:vz/len,mode:strength>.04?'wall-tangent-repulsion-field':'target-attraction',repulsion:strength,blocker:nearest};
+}
+
 import * as THREE from 'three';
 import * as YUKA from 'https://cdn.jsdelivr.net/npm/yuka@0.7.8/build/yuka.module.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -290,88 +301,12 @@ function vector3SampleNavMeshBuildSequence(field,actor){
 }
 function moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=='function')return false;
- const p=actor.position,ud=actor.userData||(actor.userData={}),r=Math.max(.1,Number(radius)||.4);
- const actors=window.__vectorNodeActors||(window.__vectorNodeActors=[]);if(!actors.includes(actor))actors.push(actor);
- vectorNodeUpdateSideLocks(actor,p,target,records,r);
- let field=ud._vectorNodeField;
- if(!field||Math.hypot(p.x-(field.originX??p.x),p.z-(field.originZ??p.z))>2.25||field.obstacleCount!==(records||[]).length){
-  const previous=field?.nodes||[],fresh=vector3SampleNavMeshBuild(actor,target,records,r),kept=[],seen=new Set();
-  for(const n of previous){if(Math.hypot(n.x-p.x,n.z-p.z)>8.05)continue;const key=Math.round(n.x*100)+':'+Math.round(n.y*100)+':'+Math.round(n.z*100);if(!seen.has(key)){seen.add(key);kept.push(n)}}
-  for(const n of fresh.nodes){const key=Math.round(n.x*100)+':'+Math.round(n.y*100)+':'+Math.round(n.z*100);if(!seen.has(key)){seen.add(key);kept.push(n)}}
-  fresh.nodes=kept;field=ud._vectorNodeField=fresh;
-  field.originX=p.x;field.originZ=p.z;field.obstacleCount=(records||[]).length;
- }
- field.shapes=vectorNodeShapes(records);
- const tx=target.x-p.x,tz=target.z-p.z,targetDistance=Math.hypot(tx,tz);
- if(targetDistance<.06){ud._vectorNodeNavigation={active:false,arrived:true,mode:'direct',nodeCount:field.nodes.length};return false}
- const directX=tx/targetDistance,directZ=tz/targetDistance,directBlocked=vectorNodePathBlocked(p,target,field.shapes,r*.95);
- let steerX=directX,steerZ=directZ,activeNodes=0,pathLength=0,nextNode=null,route=[];
- if(directBlocked){
-  const nodes=field.nodes||[],count=nodes.length;
-  // Build a local visibility graph: edges connect nearby floor samples only when the segment is clear.
-  const adjacency=Array.from({length:count},()=>[]);
-  const edgeLimit=4.25;
-  for(let i=0;i<count;i++)for(let j=i+1;j<count;j++){
-   const a=nodes[i],b=nodes[j],dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
-   if(d>.08&&d<=edgeLimit&&!vectorNodePathBlocked(a,b,field.shapes,r*.72)){
-    adjacency[i].push([j,d]);adjacency[j].push([i,d]);
-   }
-  }
-  let start=-1,startDistance=Infinity;
-  for(let i=0;i<count;i++){
-   const n=nodes[i],d=Math.hypot(n.x-p.x,n.z-p.z);
-   if(d<startDistance&&d<=4.8&&!vectorNodePathBlocked(p,n,field.shapes,r*.72)){start=i;startDistance=d}
-  }
-  if(start>=0&&count){
-   const dist=new Array(count).fill(Infinity),prev=new Array(count).fill(-1),used=new Array(count).fill(false);dist[start]=0;
-   for(let pass=0;pass<count;pass++){
-    let u=-1,best=Infinity;
-    for(let i=0;i<count;i++)if(!used[i]&&dist[i]<best){best=dist[i];u=i}
-    if(u<0)break;used[u]=true;
-    for(const [v,cost] of adjacency[u])if(dist[u]+cost<dist[v]){dist[v]=dist[u]+cost;prev[v]=u}
-   }
-   let goal=-1,goalScore=Infinity;
-   for(let i=0;i<count;i++){
-    if(!Number.isFinite(dist[i])||i===start)continue;
-    const n=nodes[i],toTarget=Math.hypot(target.x-n.x,target.z-n.z);
-    const targetClear=!vectorNodePathBlocked(n,target,field.shapes,r*.72);
-    const progress=targetDistance-toTarget;
-    if(progress<=.18)continue;
-    const score=toTarget+(targetClear?-2.5:0)+dist[i]*.025;
-    if(score<goalScore){goalScore=score;goal=i}
-   }
-   if(goal>=0){
-    let cursor=goal,guard=0;while(cursor>=0&&guard++<=count){route.push(cursor);if(cursor===start)break;cursor=prev[cursor]}
-    if(route[route.length-1]===start){
-     route.reverse();pathLength=route.length;
-     let hop=1;while(hop<route.length-1&&Math.hypot(nodes[route[hop]].x-p.x,nodes[route[hop]].z-p.z)<.48)hop++;
-     nextNode=nodes[route[hop]];
-    }
-   }
-  }
-  if(nextNode){
-   const dx=nextNode.x-p.x,dz=nextNode.z-p.z,len=Math.hypot(dx,dz)||1;steerX=dx/len;steerZ=dz/len;activeNodes=route.length;
-  }else{
-   // If no connected route exists yet, step to the closest reachable sample that makes progress.
-   let best=null,bestScore=Infinity;
-   for(const n of nodes){
-    const d=Math.hypot(n.x-p.x,n.z-p.z),progress=targetDistance-Math.hypot(target.x-n.x,target.z-n.z);
-    if(d<.12||d>4.8||progress<=.18||vectorNodePathBlocked(p,n,field.shapes,r*.72))continue;
-    const score=d-Math.min(progress,4)*.25;if(score<bestScore){bestScore=score;best=n}
-   }
-   if(best){const dx=best.x-p.x,dz=best.z-p.z,len=Math.hypot(dx,dz)||1;steerX=dx/len;steerZ=dz/len;nextNode=best;activeNodes=1}
-  }
-  if(nextNode){
-   for(const n of field.nodes){const dx=nextNode.x-n.x,dz=nextNode.z-n.z,len=Math.hypot(dx,dz)||1;n.dx=dx/len;n.dz=dz/len}
-  }
- }
- const waypointDistance=nextNode?Math.hypot(nextNode.x-p.x,nextNode.z-p.z):targetDistance;
- const step=Math.min(Math.max(0,speed)*dt,waypointDistance),beforeX=p.x,beforeZ=p.z;
- if(step>1e-6)moveStep(steerX*step,steerZ*step);
- const moved=Math.hypot(p.x-beforeX,p.z-beforeZ);
- if(actor.rotation)actor.rotation.y=Math.atan2(steerX,steerZ);
- ud._vectorNodeNavigation={active:moved>.001,mode:directBlocked?'node-to-node':'direct',directBlocked,nodeCount:field.nodes.length,activeNodes,pathLength,nextNode:nextNode?{x:nextNode.x,z:nextNode.z}:null,steeringX:steerX,steeringZ:steerZ,stuck:moved<=.001};
- return moved>.001;
+ const p=actor.position,ud=actor.userData||(actor.userData={}),distance=Math.hypot(target.x-p.x,target.z-p.z);
+ if(distance<.08){ud.isSteering=false;ud._vectorNodeNavigation={active:false,arrived:true,mode:'arrived'};actor.path=null;return false}
+ const f=wallTangentRepulsionField(actor,p,target,records,radius),step=Math.max(0,Number(speed)||0)*dt,bx=p.x,bz=p.z;
+ if(step>.0001)moveStep(f.x*step,f.z*step);
+ const moved=Math.hypot(p.x-bx,p.z-bz)>.001;if(actor.rotation)actor.rotation.y=Math.atan2(f.x,f.z);
+ ud.isSteering=f.repulsion>.08;ud._vectorNodeNavigation={active:moved,mode:f.mode,isSteering:!!ud.isSteering,repulsion:f.repulsion,blocker:f.blocker?.identity??f.blocker?.uuid??null,steeringX:f.x,steeringZ:f.z,blocked:!moved};ud._lastKnownPositionNav={mode:f.mode,steeringX:f.x,steeringZ:f.z};actor.path=null;return moved;
 }
 function drawSampleBridgeDebug(){
  if(!window.__fovShow)return;
