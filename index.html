@@ -236,33 +236,7 @@ function soundBusListen(actor,bus){
  });
 }
 function moveWithSoundBus(actor,target,speed,dt,records,radius,moveStep){
- if(!actor?.position||!target||dt<=0||typeof moveStep!=='function')return false;
- const p=actor.position,ud=actor.userData||(actor.userData={}),now=performance.now();
- const bus=soundBusEmitObstaclePulses(records,now);soundBusListen(actor,bus);
- const dx=target.x-p.x,dz=target.z-p.z,distance=Math.hypot(dx,dz);
- if(distance<.06){ud._soundBusNavigation={mode:'sound-bus',active:false,arrived:true,heard:ud._soundBusHeard.size};return false}
- let gx=dx/distance,gz=dz/distance,avoidance=0;
- const heard=ud._soundBusHeard;
- for(const [id,event] of heard){
-  const age=now-event.time,ox=event.x-p.x,oz=event.z-p.z,dist=Math.hypot(ox,oz);
-  if(age>5200||dist>event.radius+12){heard.delete(id);ud._soundBusSides.delete(id);continue}
-  if(dist<.001)continue;
-  const forward=ox*gx+oz*gz,lateral=Math.abs(ox*gz-oz*gx);
-  if(forward<-.5||forward>event.radius+radius+5||lateral>event.radius+radius+3)continue;
-  const awayX=-ox/dist,awayZ=-oz/dist;
-  let side=ud._soundBusSides.get(id);
-  if(!side){const tangentX=-awayZ,tangentZ=awayX;side=tangentX*gx+tangentZ*gz>=0?1:-1;ud._soundBusSides.set(id,side)}
-  const tangentX=-awayZ*side,tangentZ=awayX*side;
-  const weight=Math.max(.35,1-dist/(event.radius+radius+9));
-  gx+=tangentX*1.15*weight+awayX*.22*weight;
-  gz+=tangentZ*1.15*weight+awayZ*.22*weight;
-  avoidance+=weight;
- }
- const length=Math.hypot(gx,gz)||1;gx/=length;gz/=length;
- const step=Math.min(Math.max(0,speed)*dt,distance);
- if(step>1e-6)moveStep(gx*step,gz*step);
- ud._soundBusNavigation={mode:'sound-bus',active:true,heard:heard.size,avoiding:avoidance>0};
- return true;
+ if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;const p=actor.position,ud=actor.userData||(actor.userData={}),dx=target.x-p.x,dz=target.z-p.z,distance=Math.hypot(dx,dz);if(distance<.06){ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:false,arrived:true};return false}let tx=0,tz=0,total=0;for(const o of records||[]){const ox=Number(o.x),oz=Number(o.z),rad=Math.max(.5,Number(o.r)||.8),nx=p.x-ox,nz=p.z-oz,gap=Math.hypot(nx,nz)||.001,clearance=Math.max(0,gap-rad-radius);if(clearance>=7.5)continue;const normalX=nx/gap,normalZ=nz/gap;let ax=-normalZ,az=normalX;if(ax*dx+az*dz<0){ax=-ax;az=-az}const q=1-clearance/7.5,w=q*q/(.35+clearance);tx+=ax*w;tz+=az*w;total+=w}let gx=dx/distance,gz=dz/distance,repulsion=0,tl=Math.hypot(tx,tz);if(tl>.0001){tx/=tl;tz/=tl;repulsion=Math.min(.92,total*.48);gx=gx*(1-repulsion)+tx*repulsion;gz=gz*(1-repulsion)+tz*repulsion}const len=Math.hypot(gx,gz)||1;gx/=len;gz/=len;const step=Math.min(Math.max(0,speed)*dt,distance);if(step>1e-6)moveStep(gx*step,gz*step);if(actor.rotation)actor.rotation.y=Math.atan2(gx,gz);ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:true,repulsion,heard:0,avoiding:repulsion>.04};return true;
 }
 function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
  return moveWithSoundBus(actor,target,speed,dt,records,radius,moveStep);
