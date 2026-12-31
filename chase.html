@@ -340,11 +340,21 @@ function vector3SampleNavMeshBuildSequence(field,actor){
 function moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=='function')return false;
  const p=actor.position,ud=actor.userData||(actor.userData={}),distance=Math.hypot(target.x-p.x,target.z-p.z);
- if(distance<.08){ud.isSteering=false;ud._vectorNodeNavigation={active:false,arrived:true,mode:'arrived'};return false}
- const f=localVectorFieldSteering(actor,p,target,records,radius),pathVector=f,step=Math.max(0,Number(speed)||0)*dt,bx=p.x,bz=p.z;
- if(step>.0001)moveStep(pathVector.x*step,pathVector.z*step);
- const moved=Math.hypot(p.x-bx,p.z-bz)>.001;if(actor.rotation)actor.rotation.y=Math.atan2(pathVector.x,pathVector.z);
- ud.isSteering=f.repulsion>.08;ud._vectorNodeNavigation={active:moved,mode:f.mode,isSteering:!!ud.isSteering,repulsion:f.repulsion,blocker:f.blocker?.identity??f.blocker?.uuid??null,steeringX:pathVector.x,steeringZ:pathVector.z,blocked:!moved};ud._lastKnownPositionNav={mode:f.mode,steeringX:f.x,steeringZ:f.z};return moved;
+ if(distance<.08){ud.isSteering=false;ud._vectorNodeNavigation={active:false,arrived:true,mode:'position-nodes',nodeCount:0};return false}
+ const now=performance.now(),old=ud._vectorNodeField,tx=target.x-(old?.targetX??Infinity),tz=target.z-(old?.targetZ??Infinity);
+ if(!old||Math.hypot(tx,tz)>1.5||now-(old.builtAt||0)>350||old.obstacleCount!==(records||[]).length){
+  ud._vectorNodeField=vectorNodeBuildField(actor,target,records||[],radius);
+ }
+ const field=ud._vectorNodeField,actors=window.__vectorNodeActors||(window.__vectorNodeActors=[]);
+ if(!actors.includes(actor))actors.push(actor);
+ const direction=vectorNodeFieldDirection(field,p,target,actor,dt)||{x:(target.x-p.x)/distance,z:(target.z-p.z)/distance};
+ const step=Math.max(0,Number(speed)||0)*dt,bx=p.x,bz=p.z;
+ if(step>.0001)moveStep(direction.x*step,direction.z*step);
+ const moved=Math.hypot(p.x-bx,p.z-bz)>.001;
+ if(actor.rotation)actor.rotation.y=Math.atan2(direction.x,direction.z);
+ ud.isSteering=direction.nearbyNodes>0;
+ ud._vectorNodeNavigation={active:moved,mode:'8-nearest-position-node-blend',nodeCount:field.nodes.length,nearbyNodes:direction.nearbyNodes||0,steeringX:direction.x,steeringZ:direction.z,blocked:!moved};
+ return moved;
 }
 function drawSampleBridgeDebug(){
  if(!window.__fovShow)return;
