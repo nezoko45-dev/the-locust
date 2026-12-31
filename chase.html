@@ -6,16 +6,9 @@
 <script type="module">
 function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
  actor.path=actor.path&&typeof actor.path==='object'?actor.path:{};
- const soundNow=performance.now();
- if(soundNow<(actor.path.nextSoundEmitAt||0)&&actor.path.lastSoundSteering){
-  return {...actor.path.lastSoundSteering,events:actor.path.soundEvents||[]};
- }
- actor.path.nextSoundEmitAt=soundNow+1750;
  const body=Math.max(.15,Number(radius)||.4),shapes=shapesOverride||vectorNodeShapes(records||[]);
  const events=[],tx=target.x-p.x,tz=target.z-p.z,targetDistance=Math.hypot(tx,tz)||1;
- // The target emits an attractive radial sound event; obstacles emit repulsive events.
- const targetRange=Math.max(8,targetDistance+2),targetStrength=Math.max(.12,1-targetDistance/targetRange);
- events.push({x:target.x,z:target.z,range:targetRange,strength:targetStrength,kind:'target'});
+ // Target attraction remains continuous; only world objects emit timed radial sound pulses.
  let repelX=0,repelZ=0,repelStrength=0,tangentX=0,tangentZ=0,nearest=null,nearestGap=Infinity;
  for(const shape of shapes){
   const qx=Math.max(shape.x-shape.hx,Math.min(p.x,shape.x+shape.hx));
@@ -23,13 +16,21 @@ function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
   let ax=p.x-qx,az=p.z-qz,gap=Math.hypot(ax,az);
   if(gap<.0001){ax=p.x-shape.x;az=p.z-shape.z;gap=Math.hypot(ax,az)||1}
   const clearance=Math.max(0,gap-body),range=5.2;
-  if(clearance>=range)continue;
-  const strength=Math.pow(1-clearance/range,2);
+  const emitterKey=[shape.x,shape.z,shape.hx,shape.hz].map(v=>Number(v).toFixed(2)).join(':');
+  const emitters=window.__radialObjectSoundEmitters||(window.__radialObjectSoundEmitters=new Map());
+  let emitter=emitters.get(emitterKey);
+  if(!emitter||soundNow-emitter.lastEmitAt>=1750){
+   emitter={lastEmitAt:soundNow};
+   emitters.set(emitterKey,emitter);
+  }
+  const pulseAge=soundNow-emitter.lastEmitAt;
+  if(clearance>=range||pulseAge>=1750)continue;
+  const strength=Math.pow(1-clearance/range,2)*(1-pulseAge/1750);
   const nx=ax/gap,nz=az/gap;
   let txWall=-nz,tzWall=nx;
   if(txWall*tx+tzWall*tz<0){txWall=-txWall;tzWall=-tzWall}
-  // Each obstacle's radial pulse pushes away from its center and bends into a tangent path.
-  events.push({x:shape.x,z:shape.z,range,strength,kind:'obstacle',nx,nz,tx:txWall,tz:tzWall});
+  // The object emits one radial pulse every 1.75 seconds; NPCs only listen and steer.
+  events.push({x:shape.x,z:shape.z,range,strength,kind:'obstacle',nx,nz,tx:txWall,tz:tzWall,emittedAt:emitter.lastEmitAt});
   repelX+=nx*strength;repelZ+=nz*strength;
   const tangentWeight=strength*Math.max(0,1-clearance/range);
   tangentX+=txWall*tangentWeight;tangentZ+=tzWall*tangentWeight;
@@ -56,7 +57,6 @@ function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
  actor.path.repulsiveStrength=repelStrength;
  const soundResult={x:outX,z:outZ,repelX:repelLen>0?repelX/repelLen:0,repelZ:repelLen>0?repelZ/repelLen:0,repelStrength,mode:'radial-internal-sound-events',repulsion:Math.min(1,repelStrength),blocker:nearest,centroids:0,events};
  actor.path.soundEvents=events;
- actor.path.lastSoundSteering=soundResult;
  return soundResult;
 }function buildGameYukaNav(mask){if(!mask?.geometry?.attributes?.position)return null;mask.updateMatrixWorld(true);const g=mask.geometry,a=g.attributes.position,idx=g.index?.array,polys=[],count=idx?idx.length/3:a.count/3;for(let i=0;i<count;i++){const ids=idx?[idx[i*3],idx[i*3+1],idx[i*3+2]]:[i*3,i*3+1,i*3+2];const pts=ids.map(k=>{const v=new THREE.Vector3().fromBufferAttribute(a,k);mask.localToWorld(v);return v});const area=(pts[1].x-pts[0].x)*(pts[2].z-pts[0].z)-(pts[1].z-pts[0].z)*(pts[2].x-pts[0].x);if(Math.abs(area)<1e-7)continue;if(area>0)[pts[1],pts[2]]=[pts[2],pts[1]];const poly=new YUKA.Polygon();poly.fromContour(pts.map(v=>new YUKA.Vector3(v.x,v.y,v.z)));polys.push(poly)}if(!polys.length)return null;const nav=new YUKA.NavMesh();nav.fromPolygons(polys);gameYukaNav.mesh=nav;gameYukaNav.mask=mask;gameYukaNav.version++;return nav}
 function gameYukaWaypoint(root,targetX,targetZ){const nav=gameYukaNav.mesh,p=root?.position;if(!nav||!p||!Number.isFinite(targetX)||!Number.isFinite(targetZ))return null;const ud=root.userData||(root.userData={}),now=performance.now();let c=ud._yukaMaskPath;if(!c||now-c.at>420||Math.hypot(c.tx-targetX,c.tz-targetZ)>1.15||c.version!==gameYukaNav.version){let path=[];try{path=nav.findPath(new YUKA.Vector3(p.x,p.y,p.z),new YUKA.Vector3(targetX,p.y,targetZ))||[]}catch(e){}c=ud._yukaMaskPath={at:now,tx:targetX,tz:targetZ,version:gameYukaNav.version,path,index:1}}if(!c.path||c.path.length<2)return null;while(c.index<c.path.length-1&&Math.hypot(c.path[c.index].x-p.x,c.path[c.index].z-p.z)<.85)c.index++;const q=c.path[Math.min(c.index,c.path.length-1)];return {x:q.x,z:q.z}}
