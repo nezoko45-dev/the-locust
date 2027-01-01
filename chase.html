@@ -526,7 +526,7 @@ function setFOVDebug(show){
  window.__fovShow=false;
  for(const key of ['__fovPlaneIndicatorGroup','__sampleBridgeDebugGroup','__vector3FloorNavDebugGroup']){const group=window[key];if(group)group.visible=false;}
 }
-function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){return moveWithVector3SampleNavMesh(actor,target,speed,dt,records,radius,moveStep);}
+function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){return vector3CentroidNavigation(actor,target,speed,dt,moveStep);}
 
 /* Independently moving obstacle rays. Each ray has its own phase and frequency. */
 // Optical flow from consecutive low-resolution depth frames; clear() remains the final collision gate.
