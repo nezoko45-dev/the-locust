@@ -3,7 +3,7 @@
 <div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with obstacle-aware local 3D Vector3 sample navigation.<br>Direction nodes guide the Locust around tree trunks toward the player.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js">
-window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__repulsionGizmosVisible=!window.__repulsionGizmosVisible;if(scene)for(const root of scene.children){if(root?.name==="NPC_Repulsion_Vector_Gizmos")root.visible=window.__repulsionGizmosVisible;for(const child of root?.children||[])if(child?.name==="NPC_Repulsion_Vector_Gizmos")child.visible=window.__repulsionGizmosVisible;}}});
+window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__repulsionGizmosVisible=!window.__repulsionGizmosVisible;if(scene)for(const root of scene.children){if(root?.name==="NPC_Repulsion_Vector_Gizmos"||root?.name==="NPC_Trail_Gizmos")root.visible=window.__repulsionGizmosVisible;for(const child of root?.children||[])if(child?.name==="NPC_Repulsion_Vector_Gizmos"||child?.name==="NPC_Trail_Gizmos")child.visible=window.__repulsionGizmosVisible;}}});
 </script>
 <script type="module">
 function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
@@ -149,6 +149,16 @@ function vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){
  }
  // Progress is driven by dt from the game's requestAnimationFrame update loop.
  trail.progress=Math.min(1,trail.progress+(travelSpeed*dt)/trail.length);
+ // Draw the live spline path only while trail debug gizmos are enabled.
+ let trailLine=ud._splineTrailGizmo;
+ if(window.__repulsionGizmosVisible){
+  const drawPoints=trail.curve.getPoints(48);
+  if(!trailLine){
+   trailLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(drawPoints),new THREE.LineBasicMaterial({color:0x55eaff,transparent:true,opacity:.95,depthWrite:false}));
+   trailLine.name="NPC_Trail_Gizmos";trailLine.frustumCulled=false;trailLine.renderOrder=3;ud._splineTrailGizmo=trailLine;scene.add(trailLine);
+  }else{trailLine.geometry.setFromPoints(drawPoints);trailLine.visible=true;}
+ }else if(trailLine){trailLine.visible=false;}
+
  const next=trail.curve.getPointAt(trail.progress),previous=trail.previous||trail.curve.getPointAt(0),sx=next.x-previous.x,sz=next.z-previous.z;
  if(Math.hypot(sx,sz)>.0001)moveStep(sx,sz);
  trail.previous=next.clone();
