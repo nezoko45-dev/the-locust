@@ -2,7 +2,9 @@
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050907;color:#e4eee2;font-family:Arial}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}#title{position:absolute;top:20px;left:22px;letter-spacing:.2em;font-weight:bold;text-shadow:0 2px 8px #000}#status{position:absolute;right:22px;top:22px;font-size:11px;letter-spacing:.14em;text-shadow:0 2px 8px #000}#hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.1em;white-space:nowrap;text-shadow:0 2px 8px #000}#cross{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:white}#start{position:fixed;inset:0;z-index:4;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse,#17231b,#020403 75%)}#panel{padding:30px}h1{font:normal clamp(38px,8vw,68px) Georgia;letter-spacing:.2em;margin:0 0 12px}p{font:13px/1.8 Arial;color:#aebcae}button{padding:13px 28px;margin:16px;background:#14251a;border:1px solid #9eb59c;color:white;letter-spacing:.16em;cursor:pointer}</style></head><body>
 <div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with obstacle-aware local 3D Vector3 sample navigation.<br>Direction nodes guide the Locust around tree trunks toward the player.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js">
+window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__repulsionGizmosVisible=!window.__repulsionGizmosVisible;for(const root of scene.children){if(root?.name==="NPC_Repulsion_Vector_Gizmos")root.visible=window.__repulsionGizmosVisible;for(const child of root?.children||[])if(child?.name==="NPC_Repulsion_Vector_Gizmos")child.visible=window.__repulsionGizmosVisible;}}});
+</script>
 <script type="module">
 function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
  actor.path=actor.path&&typeof actor.path==='object'?actor.path:{};
@@ -78,6 +80,48 @@ function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
  actor.path.cornerEscape=null;
  return {x:nextX,z:nextZ,repelX:avoidX,repelZ:avoidZ,repelStrength:total,mode:'momentum-object-avoidance-v1',repulsion:Math.min(1,total),blocker:nearest,centroids:signals.length,wallVectors:signals,signals,blockedCount};
 }
+
+function updateRepulsionVectorGizmo(actor,p,target,steering){
+ if(!actor?.position||!window.__repulsionGizmosVisible)return;
+ const ud=actor.userData||(actor.userData={}),now=performance.now();
+ if(now-(ud._repulsionGizmoAt||0)<100)return;
+ ud._repulsionGizmoAt=now;
+ let group=ud._repulsionGizmo;
+ if(!group){group=new THREE.Group();group.name="NPC_Repulsion_Vector_Gizmos";ud._repulsionGizmo=group;scene.add(group)}
+ while(group.children.length){const child=group.children.pop();child.parent=null;if(child.geometry)child.geometry.dispose();if(child.material)child.material.dispose()}
+ const y=(Number.isFinite(p.y)?p.y:0)+.22;
+ const addLine=(x1,z1,x2,z2,color)=>{
+  const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1,y,z1),new THREE.Vector3(x2,y,z2)]);
+  group.add(new THREE.Line(geometry,new THREE.LineBasicMaterial({color,transparent:true,opacity:.9})));
+ };
+ const dx=target.x-p.x,dz=target.z-p.z,len=Math.hypot(dx,dz)||1;
+ addLine(p.x,p.z,p.x+dx/len*2.2,p.z+dz/len*2.2,0x54eaff);
+ for(const s of (steering?.signals||[])){
+  const reach=.65+Math.min(1.25,Math.max(0,s.weight||0)*1.1);
+  addLine(s.x,s.z,s.x+(s.nx||0)*reach,s.z+(s.nz||0)*reach,s.blocked?0xff4d55:0xffbd55);
+  if(Math.abs(s.tx||0)+Math.abs(s.tz||0)>.1)addLine(s.x,s.z,s.x+(s.tx||0)*reach*.75,s.z+(s.tz||0)*reach*.75,0xffe58a);
+ }
+ const vx=steering?.x||dx/len,vz=steering?.z||dz/len;
+ addLine(p.x,p.z,p.x+vx*2.8,p.z+vz*2.8,0x72ff83);
+ group.visible=true;
+}
+function vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){
+ if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;
+ const p=actor.position,ud=actor.userData||(actor.userData={}),distance=Math.hypot(target.x-p.x,target.z-p.z);
+ if(distance<.08){ud.isSteering=false;ud._vectorNodeNavigation={active:false,arrived:true,mode:"object-repulsion-vector-blend"};return false}
+ const steering=localVectorFieldSteering(actor,p,target,records||[],radius);
+ updateRepulsionVectorGizmo(actor,p,target,steering);
+ const step=Math.max(0,Number(speed)||0)*dt,bx=p.x,bz=p.z;
+ if(step>.0001)moveStep(steering.x*step,steering.z*step);
+ const moved=Math.hypot(p.x-bx,p.z-bz)>.001;
+ if(actor.rotation)actor.rotation.y=Math.atan2(steering.x,steering.z);
+ ud.isSteering=(steering.repelStrength||0)>.04;
+ ud._vectorNodeNavigation={active:moved,mode:"object-repulsion-vector-blend",repulsion:steering.repelStrength||0,nearbyObjects:steering.signals?.length||0,steeringX:steering.x,steeringZ:steering.z,blocked:!moved};
+ ud._lastKnownPositionNav={mode:"object-repulsion-vector-blend",steeringX:steering.x,steeringZ:steering.z};
+ return moved;
+}
+
+
 function buildGameYukaNav(mask){if(!mask?.geometry?.attributes?.position)return null;mask.updateMatrixWorld(true);const g=mask.geometry,a=g.attributes.position,idx=g.index?.array,polys=[],count=idx?idx.length/3:a.count/3;for(let i=0;i<count;i++){const ids=idx?[idx[i*3],idx[i*3+1],idx[i*3+2]]:[i*3,i*3+1,i*3+2];const pts=ids.map(k=>{const v=new THREE.Vector3().fromBufferAttribute(a,k);mask.localToWorld(v);return v});const area=(pts[1].x-pts[0].x)*(pts[2].z-pts[0].z)-(pts[1].z-pts[0].z)*(pts[2].x-pts[0].x);if(Math.abs(area)<1e-7)continue;if(area>0)[pts[1],pts[2]]=[pts[2],pts[1]];const poly=new YUKA.Polygon();poly.fromContour(pts.map(v=>new YUKA.Vector3(v.x,v.y,v.z)));polys.push(poly)}if(!polys.length)return null;const nav=new YUKA.NavMesh();nav.fromPolygons(polys);gameYukaNav.mesh=nav;gameYukaNav.mask=mask;gameYukaNav.version++;return nav}
 function gameYukaWaypoint(root,targetX,targetZ){const nav=gameYukaNav.mesh,p=root?.position;if(!nav||!p||!Number.isFinite(targetX)||!Number.isFinite(targetZ))return null;const ud=root.userData||(root.userData={}),now=performance.now();let c=ud._yukaMaskPath;if(!c||now-c.at>420||Math.hypot(c.tx-targetX,c.tz-targetZ)>1.15||c.version!==gameYukaNav.version){let path=[];try{path=nav.findPath(new YUKA.Vector3(p.x,p.y,p.z),new YUKA.Vector3(targetX,p.y,targetZ))||[]}catch(e){}c=ud._yukaMaskPath={at:now,tx:targetX,tz:targetZ,version:gameYukaNav.version,path,index:1}}if(!c.path||c.path.length<2)return null;while(c.index<c.path.length-1&&Math.hypot(c.path[c.index].x-p.x,c.path[c.index].z-p.z)<.85)c.index++;const q=c.path[Math.min(c.index,c.path.length-1)];return {x:q.x,z:q.z}}
 
@@ -395,7 +439,9 @@ function vector3CentroidNavigation(actor,target,speed,dt,moveStep){
  const moved=Math.hypot(p.x-bx,p.z-bz)>.001;
  ud.isSteering=true;ud._vectorNodeNavigation={active:moved,mode:"centroid-to-centroid",centroidCount:nodes.length,currentCentroid:current,targetCentroid:goal,nextCentroid:next,blocked:!moved};return moved;
 }
-function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){return vector3CentroidNavigation(actor,target,speed,dt,moveStep);}
+function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){
+ return vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep);
+}
 function drawSampleBridgeDebug(){
  const group=window.__fovPlaneIndicatorGroup;
  if(group){group.visible=false;while(group.children.length){const child=group.children.pop();child.parent=null;child.geometry?.dispose();if(Array.isArray(child.material))child.material.forEach(m=>m.dispose());else child.material?.dispose();}}
@@ -404,7 +450,9 @@ function setFOVDebug(show){
  window.__fovShow=false;
  for(const key of ['__fovPlaneIndicatorGroup','__sampleBridgeDebugGroup','__vector3FloorNavDebugGroup']){const group=window[key];if(group)group.visible=false;}
 }
-function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){return vector3CentroidNavigation(actor,target,speed,dt,moveStep);}
+function moveWithVectorNodes(actor,target,speed,dt,records,radius,moveStep){
+ return vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep);
+}
 
 /* Independently moving obstacle rays. Each ray has its own phase and frequency. */
 // Optical flow from consecutive low-resolution depth frames; clear() remains the final collision gate.
