@@ -239,7 +239,47 @@ function moveWithSoundBus(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;const p=actor.position,ud=actor.userData||(actor.userData={}),dx=target.x-p.x,dz=target.z-p.z,distance=Math.hypot(dx,dz);if(distance<.06){ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:false,arrived:true};return false}let tx=0,tz=0,total=0;for(const o of records||[]){const ox=Number(o.x),oz=Number(o.z),rad=Math.max(.5,Number(o.r)||.8),nx=p.x-ox,nz=p.z-oz,gap=Math.hypot(nx,nz)||.001,clearance=Math.max(0,gap-rad-radius);if(clearance>=7.5)continue;const normalX=nx/gap,normalZ=nz/gap;let ax=-normalZ,az=normalX;if(ax*dx+az*dz<0){ax=-ax;az=-az}const q=1-clearance/7.5,w=q*q/(.35+clearance);tx+=ax*w;tz+=az*w;total+=w}let gx=dx/distance,gz=dz/distance,repulsion=0,tl=Math.hypot(tx,tz);if(tl>.0001){tx/=tl;tz/=tl;repulsion=Math.min(.92,total*.48);gx=gx*(1-repulsion)+tx*repulsion;gz=gz*(1-repulsion)+tz*repulsion}const len=Math.hypot(gx,gz)||1;gx/=len;gz/=len;const step=Math.min(Math.max(0,speed)*dt,distance);if(step>1e-6)moveStep(gx*step,gz*step);if(actor.rotation)actor.rotation.y=Math.atan2(gx,gz);ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:true,repulsion,heard:0,avoiding:repulsion>.04};return true;
 }
 function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
- return moveWithSoundBus(actor,target,speed,dt,records,radius,moveStep);
+ if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;
+ const p=actor.position,path=actor.path&&typeof actor.path==="object"?actor.path:(actor.path={});
+ const shapes=vectorNodeShapes(records||[]),distance=Math.hypot(target.x-p.x,target.z-p.z);
+ if(distance<.08){path.isSteering=false;path.direction=null;return false}
+ const hasLOS=!vectorNodePathBlocked(p,target,shapes,Math.max(.08,(Number(radius)||.4)*.7));
+ let steering;
+ const valid=path.direction&&Number.isFinite(path.direction.x)&&Number.isFinite(path.direction.z);
+ if(hasLOS){
+  const dx=target.x-p.x,dz=target.z-p.z,len=Math.hypot(dx,dz)||1;
+  steering={x:dx/len,z:dz/len};
+  path.isSteering=false;path.direction={x:steering.x,z:steering.z};
+ }else{
+  // Keep a chosen tangent/repulsion direction in actor.path until the obstacle clears.
+  const close=shapes.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<=8);
+  if(close)path.isSteering=false;
+  if(!path.isSteering||!valid){
+   const dx=target.x-p.x,dz=target.z-p.z,len=Math.hypot(dx,dz)||1;
+   let vx=0,vz=0,total=0;
+   for(const s of shapes){
+    const ox=p.x-s.x,oz=p.z-s.z,gap=Math.hypot(ox,oz)||.001,clearance=gap-s.hx-s.hz-radius;
+    if(clearance>9)continue;
+    const nx=ox/gap,nz=oz/gap,sideX=-nz,sideZ=nx;
+    const sign=sideX*dx+sideZ*dz>=0?1:-1;
+    const weight=1/(.4+Math.max(0,clearance));
+    vx+=(nx*.35+sideX*sign*.9)*weight;vz+=(nz*.35+sideZ*sign*.9)*weight;total+=weight;
+   }
+   if(total>0){const blend=Math.hypot(vx,vz)||1;vx/=blend;vz/=blend}
+   else{vx=-dz/len;vz=dx/len}
+   const blendX=dx/len*.25+vx*.75,blendZ=dz/len*.25+vz*.75,bl=Math.hypot(blendX,blendZ)||1;
+   path.direction={x:blendX/bl,z:blendZ/bl};
+  }
+  path.isSteering=true;
+  const len=Math.hypot(path.direction.x,path.direction.z)||1;
+  steering={x:path.direction.x/len,z:path.direction.z/len};
+ }
+ const step=Math.max(0,Number(speed)||0)*dt,bx=p.x,bz=p.z;
+ if(step>.0001)moveStep(steering.x*step,steering.z*step);
+ const moved=Math.hypot(p.x-bx,p.z-bz)>.001;
+ if(actor.rotation)actor.rotation.y=Math.atan2(steering.x,steering.z);
+ path.lastNavigation={mode:"property-locked-repulsion",hasLOS,directionLocked:!!path.isSteering,steeringX:steering.x,steeringZ:steering.z,blocked:!moved};
+ return moved;
 }
 function drawSampleBridgeDebug(){
  if(!window.__fovShow)return;
