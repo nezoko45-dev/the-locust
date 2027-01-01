@@ -282,20 +282,29 @@ function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
   return {x:bx/bl,z:bz/bl};
  };
  let steering;
- // Target visibility always wins: when LOS is clear, chase directly.
+ // Clear target LOS always takes priority and immediately restores direct chase.
  if(hasLOS){
   const dx=target.x-p.x,dz=target.z-p.z,len=Math.hypot(dx,dz)||1;
   steering={x:dx/len,z:dz/len};
   path.direction={x:steering.x,z:steering.z};
   path.isSteering=false;
   path.lastDirectionAdjust=now;
- }else{
-  // When LOS is blocked, keep navigating and refresh the avoidance direction
-  // on a strict 1.5-second cadence, regardless of obstacle distance/projection.
+ }else if(closeObject){
+  // Only objects within 8 units use the timed 1.5-second navigation refresh.
   if(!valid||!path.isSteering||now-(path.lastDirectionAdjust??-Infinity)>=1500){
    path.direction=calculateAvoidance();
    path.lastDirectionAdjust=now;
   }
+  path.isSteering=true;
+ }else if(projectedObject){
+  // Beyond 8 units, projection locks the current direction until LOS clears
+  // or the obstacle enters the 8-unit timed-navigation zone.
+  if(!valid||!path.isSteering)path.direction=calculateAvoidance();
+  path.isSteering=true;
+ }else{
+  // Keep the current navigation direction while LOS is blocked; do not
+  // introduce extra timed steering outside the close-object zone.
+  if(!valid||!path.isSteering)path.direction=calculateAvoidance();
   path.isSteering=true;
  }
  if(!steering){
