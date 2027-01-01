@@ -355,6 +355,21 @@ function vector3SampleNavMeshBuildSequence(field,actor){
  return route;
 }
 
+
+function vector3SampleNavMeshFloorMeshes(){
+ const cache=window.__vector3FloorMeshCache||(window.__vector3FloorMeshCache={at:0,version:0,meshes:[]}),now=performance.now();
+ if(now-cache.at>1400||!cache.meshes.length){cache.meshes.length=0;scene.traverse(o=>{if(o.isMesh&&(o.userData?.walkableFloor||o.userData?.recastWalkable)&&o.visible)cache.meshes.push(o)});cache.at=now;cache.version++}
+ return cache;
+}
+function vector3BuildCentroidSteeringField(floors){
+ const cache=window.__centroidSteeringFieldCache||(window.__centroidSteeringFieldCache={version:-1,centroids:[],edges:new Map()});
+ if(cache.version===floors.version&&cache.centroids.length)return cache;
+ const out=[],edgeMap=new Map(),a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),keyPoint=v=>Math.round(v.x*100)+','+Math.round(v.y*100)+','+Math.round(v.z*100);
+ for(const mesh of floors.meshes){const g=mesh.geometry,pos=g?.attributes?.position;if(!pos)continue;mesh.updateWorldMatrix(true,false);const idx=g.index,count=idx?idx.count:pos.count;
+  for(let i=0;i+2<count&&out.length<24000;i+=3){const ia=idx?idx.getX(i):i,ib=idx?idx.getX(i+1):i+1,ic=idx?idx.getX(i+2):i+2;a.fromBufferAttribute(pos,ia).applyMatrix4(mesh.matrixWorld);b.fromBufferAttribute(pos,ib).applyMatrix4(mesh.matrixWorld);c.fromBufferAttribute(pos,ic).applyMatrix4(mesh.matrixWorld);const cross=new THREE.Vector3().subVectors(b,a).cross(new THREE.Vector3().subVectors(c,a));if(cross.y/Math.max(1e-9,cross.length())<.55||Math.abs((b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x))<.0001)continue;const id=out.length,center={x:(a.x+b.x+c.x)/3,y:(a.y+b.y+c.y)/3,z:(a.z+b.z+c.z)/3,neighbors:[]};out.push(center);const v=[keyPoint(a),keyPoint(b),keyPoint(c)];for(const e of [[v[0],v[1]],[v[1],v[2]],[v[2],v[0]]]){const k=e[0]<e[1]?e[0]+'|'+e[1]:e[1]+'|'+e[0],prior=edgeMap.get(k);if(prior!==undefined){center.neighbors.push(prior);out[prior].neighbors.push(id)}else edgeMap.set(k,id)}}
+ }
+ for(const n of out)n.neighbors=[...new Set(n.neighbors)];cache.version=floors.version;cache.centroids=out;cache.edges=edgeMap;return cache;
+}
 function vector3CentroidNavigation(actor,target,speed,dt,moveStep){
  const floors=vector3SampleNavMeshFloorMeshes(),field=vector3BuildCentroidSteeringField(floors),nodes=field.centroids,p=actor.position,ud=actor.userData||(actor.userData={});
  if(!nodes.length)return false;
