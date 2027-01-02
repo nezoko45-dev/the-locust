@@ -886,8 +886,12 @@ function locustSlideMove(position,dx,dz,r){
   const leftX=rx*(1-advance),leftZ=rz*(1-advance),into=leftX*hitX+leftZ*hitZ;
   if(into<0){rx=leftX-into*hitX;rz=leftZ-into*hitZ}else break;
  }
- if(moved){position.x=x;position.z=z}
- return moved;
+ if(moved){position.x=x;position.z=z;return true}
+ // If tangential sweep cannot advance, try independent world-axis slides.
+ const axis=[[dx,0],[0,dz]];let best=null,bestScore=0;
+ for(const [mx,mz] of axis){if(Math.hypot(mx,mz)<.0001)continue;const tx=position.x+mx,tz=position.z+mz;if(!clear(tx,tz,r,position.x,position.z))continue;const score=mx*dx+mz*dz;if(score>bestScore){bestScore=score;best={x:tx,z:tz}}}
+ if(best){position.x=best.x;position.z=best.z;return true}
+ return false;
 }
 
 const player=new THREE.Vector3(0,1.7,0);camera.position.copy(player);const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyF'&&!e.repeat)lamp.intensity=lamp.intensity?0:5.2});addEventListener('keyup',e=>keys[e.code]=false);
