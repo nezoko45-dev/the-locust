@@ -3,7 +3,7 @@
 <div id="hud"><div id="title">THE LOCUST / NEW CHASE</div><div id="status">LOADING THE LOCUST...</div><div id="cross"></div><div id="hint">WASD MOVE · MOUSE LOOK · SHIFT RUN · F FLASHLIGHT · ENDLESS FOREST</div></div><div id="start"><div id="panel"><h1>THE LOCUST</h1><p>Endless streaming forest with obstacle-aware local 3D Vector3 sample navigation.<br>Direction nodes guide the Locust around tree trunks toward the player.</p><button id="begin">START CHASE</button><p>WASD · Mouse · Shift · F flashlight · Esc release mouse</p></div></div>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script><script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js">
-window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__repulsionGizmosVisible=!window.__repulsionGizmosVisible;if(scene)for(const root of scene.children){if(root?.name==="NPC_Repulsion_Vector_Gizmos"||root?.name==="NPC_Trail_Gizmos")root.visible=window.__repulsionGizmosVisible;for(const child of root?.children||[])if(child?.name==="NPC_Repulsion_Vector_Gizmos"||child?.name==="NPC_Trail_Gizmos")child.visible=window.__repulsionGizmosVisible;}}});
+window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__repulsionGizmosVisible=!window.__repulsionGizmosVisible;if(scene)for(const root of scene.children){if(root?.name==="NPC_Repulsion_Vector_Gizmos"||root?.name==="NPC_Waypoint_Chain_Gizmos")root.visible=window.__repulsionGizmosVisible;for(const child of root?.children||[])if(child?.name==="NPC_Repulsion_Vector_Gizmos"||child?.name==="NPC_Waypoint_Chain_Gizmos")child.visible=window.__repulsionGizmosVisible;}}});
 </script>
 <script type="module">
 function localVectorFieldSteering(actor,p,target,records,radius,shapesOverride){
@@ -105,15 +105,16 @@ function updateRepulsionVectorGizmo(actor,p,target,steering){
  addLine(p.x,p.z,p.x+vx*2.8,p.z+vz*2.8,0x72ff83);
  group.visible=true;
 }
-window.__repulsionGizmosVisible=false;\nfunction vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){
+window.__repulsionGizmosVisible=false;
+function vector3RepulsionMove(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;
  const goal=target.position||target.pos||target;
  if(!Number.isFinite(goal?.x)||!Number.isFinite(goal?.z))return false;
  const p=actor.position,ud=actor.userData||(actor.userData={}),path=actor.path&&typeof actor.path==="object"?actor.path:(actor.path={});
  const dx=goal.x-p.x,dz=goal.z-p.z,distance=Math.hypot(dx,dz),travelSpeed=Math.max(.01,Number(speed)||0),bodyRadius=Math.max(.15,Number(radius)||.35);
  if(distance<.12){
-  path.isSteering=false;path.direction=null;path.projectedLockIdentity=null;path.splineTrail=null;path.continuousTrailPoints=null;path.repulsionDirection=null;ud.isSteering=false;
-  const line=ud._splineTrailGizmo;if(line)line.visible=false;
+  path.isSteering=false;path.direction=null;path.projectedLockIdentity=null;path.waypointChain=null;path.waypointChainPoints=null;path.repulsionDirection=null;ud.isSteering=false;
+  const line=ud._waypointChainGizmo;if(line)line.visible=false;
   ud._vectorNodeNavigation={active:false,arrived:true,mode:"chained-waypoints"};return false;
  }
  const bx=p.x,bz=p.z;
@@ -130,8 +131,8 @@ window.__repulsionGizmosVisible=false;\nfunction vector3RepulsionMove(actor,targ
  }
  // Clear sight always cancels the waypoint chain and resumes ordinary direct pursuit.
  if(losClear){
-  path.splineTrail=null;path.continuousTrailPoints=null;
-  const line=ud._splineTrailGizmo;if(line)line.visible=false;
+  path.waypointChain=null;path.waypointChainPoints=null;
+  const line=ud._waypointChainGizmo;if(line)line.visible=false;
   const step=Math.min(distance,travelSpeed*dt);
   const moved=moveStep(dx/(distance||1)*step,dz/(distance||1)*step);
   const didMove=Math.hypot(p.x-bx,p.z-bz)>.001;
@@ -143,7 +144,7 @@ window.__repulsionGizmosVisible=false;\nfunction vector3RepulsionMove(actor,targ
  }
  // Snapshot a linked list of straight waypoints once per blocked-LOS episode.
  // Detours are extra points inserted around intersecting obstacle footprints.
- let route=path.splineTrail;
+ let route=path.waypointChain;
  if(!route||!Array.isArray(route.points)||route.points.length<2){
   const points=[new THREE.Vector3(p.x,p.y,p.z),new THREE.Vector3(goal.x,p.y,goal.z)];
   for(let pass=0;pass<Math.min(20,obs.length*2);pass++){
@@ -169,8 +170,8 @@ window.__repulsionGizmosVisible=false;\nfunction vector3RepulsionMove(actor,targ
   }
   // Remove duplicate neighbours; retain an ordinary point array, not a curve.
   const chained=points.filter((v,i)=>i===0||v.distanceToSquared(points[i-1])>.0001);
-  route=path.splineTrail={points:chained,index:1,builtAt:performance.now(),targetX:goal.x,targetZ:goal.z,mode:"chained-waypoints"};
-  path.continuousTrailPoints=chained.map(v=>({x:v.x,y:v.y,z:v.z}));
+  route=path.waypointChain={points:chained,index:1,builtAt:performance.now(),targetX:goal.x,targetZ:goal.z,mode:"chained-waypoints"};
+  path.waypointChainPoints=chained.map(v=>({x:v.x,y:v.y,z:v.z}));
  }
  // Advance through the chain one point at a time. Each point is a real corner/target.
  let index=Math.max(1,Math.min(route.points.length-1,route.index||1));
@@ -185,11 +186,11 @@ window.__repulsionGizmosVisible=false;\nfunction vector3RepulsionMove(actor,targ
  }
  if(moved&&actor.rotation)actor.rotation.y=Math.atan2(p.x-bx,p.z-bz);
  // G draws the linked waypoint chain as straight segments; no spline interpolation.
- let line=ud._splineTrailGizmo;
+ let line=ud._waypointChainGizmo;
  if(window.__repulsionGizmosVisible){
   if(!line){
    line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(route.points),new THREE.LineBasicMaterial({color:0x55eaff,transparent:true,opacity:.95,depthWrite:false}));
-   line.name="NPC_Trail_Gizmos";line.frustumCulled=false;line.renderOrder=3;ud._splineTrailGizmo=line;scene.add(line);
+   line.name="NPC_Waypoint_Chain_Gizmos";line.frustumCulled=false;line.renderOrder=3;ud._waypointChainGizmo=line;scene.add(line);
   }else{line.geometry.setFromPoints(route.points);line.visible=true;}
  }else if(line){line.visible=false;}
  path.isSteering=false;path.direction={x:wx/(wd||1),z:wz/(wd||1)};path.repulsionDirection=null;ud.isSteering=false;
@@ -928,68 +929,5 @@ function directTargetSteer(root,targetX,targetZ,radius,hits){
  return {x:dx/dist,z:dz/dist,branch:false,obstacleContact:false,waypointDistance:Math.hypot(dx,dz),yukaPathActive:false};
 }
 
-function npcHardSnapPositionToTrail(root,maxOffset=.55){
- const p=root?.position,points=root?.userData?._continuousGroundTrail?.points;
- if(!p||!points||points.length<2)return false;
- let best=null,bestD=Infinity;
- for(let i=0;i<points.length-1;i++){
-  const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,ll=dx*dx+dz*dz;
-  if(ll<1e-8)continue;
-  const t=THREE.MathUtils.clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/ll,0,1);
-  const x=a.x+dx*t,z=a.z+dz*t,d=Math.hypot(p.x-x,p.z-z);
-  if(d<bestD){bestD=d;best={x,z}}
- }
- if(!best||bestD>maxOffset)return false;
- // Hard positional correction: the NPC's ground-plane center is placed
- // directly on the closest point of its own trail after collision movement.
- p.x=best.x;p.z=best.z;
- root.userData._trailSnapOffset=bestD;
- return true;
-}
-function npcContinuousTrailSteer(root,targetX,targetZ,base){
- const p=root?.position,ud=root?.userData||(root&&(root.userData={}));
- if(!p||!ud||!Number.isFinite(targetX)||!Number.isFinite(targetZ))return base;
- const now=performance.now(),cache=ud._continuousGroundTrail;
- let points=null;
- if(cache&&now-cache.at<360&&Math.hypot(cache.tx-targetX,cache.tz-targetZ)<1.0&&Math.hypot(cache.px-p.x,cache.pz-p.z)<.85)points=cache.points;
- if(!points||points.length<2){
-  points=[];
-  let navPath=[];
-  try{if(gameYukaNav?.mesh)navPath=gameYukaNav.mesh.findPath(new YUKA.Vector3(p.x,p.y,p.z),new YUKA.Vector3(targetX,p.y,targetZ))||[]}catch(e){}
-  if(navPath.length>1)points=navPath.map(q=>new THREE.Vector3(q.x,p.y+.035,q.z));
-  if(points.length<2){
-   const bx=Number.isFinite(base?.x)?base.x:targetX-p.x,bz=Number.isFinite(base?.z)?base.z:targetZ-p.z,bl=Math.hypot(bx,bz)||1;
-   const reach=Math.min(1.35,Math.hypot(targetX-p.x,targetZ-p.z)*.55);
-   points=[new THREE.Vector3(p.x,p.y+.035,p.z),new THREE.Vector3(p.x+bx/bl*reach,p.y+.035,p.z+bz/bl*reach),new THREE.Vector3(targetX,p.y+.035,targetZ)];
-  }else{
-   const first=points[0];if(Math.hypot(first.x-p.x,first.z-p.z)>.08)points.unshift(new THREE.Vector3(p.x,p.y+.035,p.z));else points[0].set(p.x,p.y+.035,p.z);
-   const last=points[points.length-1];if(Math.hypot(last.x-targetX,last.z-targetZ)>.12)points.push(new THREE.Vector3(targetX,p.y+.035,targetZ));
-  }
-  ud._continuousGroundTrail={at:now,px:p.x,pz:p.z,tx:targetX,tz:targetZ,points};
- }
- let line=ud._continuousGroundTrailLine;
- if(!line){
-  const geometry=new THREE.BufferGeometry().setFromPoints(points),material=new THREE.LineBasicMaterial({color:root.userData?.trailColor??0x65eaff,transparent:true,opacity:.88,depthWrite:false});
-  line=new THREE.Line(geometry,material);line.name='NPC continuous ground target trail';line.frustumCulled=false;
-  line.renderOrder=2;scene.add(line);ud._continuousGroundTrailLine=line;
- }else line.geometry.setFromPoints(points);
- // Project the actor onto the closest trail segment, then follow a short
- // look-ahead point. This keeps horizontal movement centered on the route.
- let bestSeg=0,bestT=0,bestD=Infinity;
- for(let i=0;i<points.length-1;i++){
-  const a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,ll=dx*dx+dz*dz||1;
-  const t=THREE.MathUtils.clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/ll,0,1),qx=a.x+dx*t,qz=a.z+dz*t,d=Math.hypot(p.x-qx,p.z-qz);
-  if(d<bestD){bestD=d;bestSeg=i;bestT=t}
- }
- const look=1.05;let remaining=look,tx=points[bestSeg].x+(points[bestSeg+1].x-points[bestSeg].x)*bestT,tz=points[bestSeg].z+(points[bestSeg+1].z-points[bestSeg].z)*bestT;
- for(let i=bestSeg;i<points.length-1;i++){
-  const a=points[i],b=points[i+1],sx=b.x-a.x,sz=b.z-a.z,len=Math.hypot(sx,sz);
-  let startT=i===bestSeg?bestT:0,available=len*(1-startT);
-  if(remaining<=available){const t=startT+remaining/(len||1);tx=a.x+sx*t;tz=a.z+sz*t;remaining=0;break}
-  remaining-=available;tx=b.x;tz=b.z;
- }
- let dx=tx-p.x,dz=tz-p.z,len=Math.hypot(dx,dz);
- if(len<.12){dx=targetX-p.x;dz=targetZ-p.z;len=Math.hypot(dx,dz)||1}
- return {...base,x:dx/len,z:dz/len,trailFollowing:true,trailPoint:{x:tx,z:tz}};
-}
+
 
