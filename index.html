@@ -239,7 +239,7 @@ function moveWithSoundBus(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;const p=actor.position,ud=actor.userData||(actor.userData={}),dx=target.x-p.x,dz=target.z-p.z,distance=Math.hypot(dx,dz);if(distance<.06){ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:false,arrived:true};return false}let tx=0,tz=0,total=0;for(const o of records||[]){const ox=Number(o.x),oz=Number(o.z),rad=Math.max(.5,Number(o.r)||.8),nx=p.x-ox,nz=p.z-oz,gap=Math.hypot(nx,nz)||.001,clearance=Math.max(0,gap-rad-radius);if(clearance>=7.5)continue;const normalX=nx/gap,normalZ=nz/gap;let ax=-normalZ,az=normalX;if(ax*dx+az*dz<0){ax=-ax;az=-az}const q=1-clearance/7.5,w=q*q/(.35+clearance);tx+=ax*w;tz+=az*w;total+=w}let gx=dx/distance,gz=dz/distance,repulsion=0,tl=Math.hypot(tx,tz);if(tl>.0001){tx/=tl;tz/=tl;repulsion=Math.min(.92,total*.48);gx=gx*(1-repulsion)+tx*repulsion;gz=gz*(1-repulsion)+tz*repulsion}const len=Math.hypot(gx,gz)||1;gx/=len;gz/=len;const step=Math.min(Math.max(0,speed)*dt,distance);if(step>1e-6)moveStep(gx*step,gz*step);if(actor.rotation)actor.rotation.y=Math.atan2(gx,gz);ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:true,repulsion,heard:0,avoiding:repulsion>.04};return true;
 }
 function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
- return breadcrumbDirectMove(actor,target,speed,dt,moveStep);
+ return plainDirectMove(actor,target,speed,dt,moveStep);
 }
 function drawSampleBridgeDebug(){
  if(!window.__fovShow)return;
@@ -267,7 +267,7 @@ function setFOVDebug(show){
 
 
 function locustObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:o.r,key:o}))}
-function breadcrumbDirectMove(actor,target,speed,dt,moveStep){
+function plainDirectMove(actor,target,speed,dt,moveStep){
  if(!actor?.position||dt<=0||typeof moveStep!=="function")return false;
  const goal=target?(target.position||target.pos||target):null;
  if(!goal||!Number.isFinite(goal.x)||!Number.isFinite(goal.z))return false;
@@ -293,7 +293,8 @@ function virtualKeyboardMove(actor,target,speed,dt,records,radius,moveStep){
  const input=ud.softwareInput||(ud.softwareInput={keyboard:{w:false,a:false,s:false,d:false},mouse:{dx:0,dy:0,buttons:{left:false,right:false}},turnRemaining:0,turnCooldown:0,bypassKey:null,bypassSide:0,yaw:actor.rotation?.y||0});
  const keys=input.keyboard,mouse=input.mouse;
  keys.w=keys.a=keys.s=keys.d=false;mouse.buttons.left=mouse.buttons.right=false;
- if(distance<=.15){ud._softwareInputNavigation={active:false,arrived:true,mode:"virtual-wasd"};return false}
+ if(distance<=.15){if(actor.path)actor.path.completed=true;ud._softwareInputNavigation={active:false,arrived:true,mode:"virtual-wasd"};return false}
+ if(actor.path)actor.path.completed=false;
  const fx=dx/distance,fz=dz/distance,sideX=-fz,sideZ=fx,spd=Math.max(.5,Number(speed)||0);
  const radiusOf=o=>(Number.isFinite(o.hx)&&Number.isFinite(o.hz)?Math.hypot(o.hx,o.hz):Math.max(.45,Number(o.r)||.6))+radius;
  let blocker=null,bestAlong=Infinity;
