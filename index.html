@@ -329,10 +329,12 @@ function locustStep(dx,dz){const [x,z]=moveActorXZ(locust.position.x,locust.posi
 function killPlayer(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.2;status('THE LOCUST CAUGHT YOU');$('dead').style.display='grid'}
 function updateMonster(dt,t){
  if(!locust||!spawned||dead)return;
- const px=locust.position.x,pz=locust.position.z,dx=player.x-px,dz=player.z-pz,d=Math.hypot(dx,dz);
- locust.rotation.y=Math.atan2(dx,dz);const canSeePlayer=d<48;const lud=locust.userData||(locust.userData={});if(canSeePlayer){lastSeen=t;lud._lastKnownGoal||(lud._lastKnownGoal=new THREE.Vector3());lud._lastKnownGoal.set(player.x,0,player.z);}
+ const lud=locust.userData||(locust.userData={});
+ if(!lud._targetLockUntil||t>=lud._targetLockUntil||lud._lockedTarget!==player){lud._lockedTarget=player;lud._targetLockUntil=t+11;}
+ const lockedTarget=lud._lockedTarget,px=locust.position.x,pz=locust.position.z,dx=lockedTarget.x-px,dz=lockedTarget.z-pz,d=Math.hypot(dx,dz);
+ locust.rotation.y=Math.atan2(dx,dz);const canSeePlayer=d<48;if(canSeePlayer){lastSeen=t;lud._lastKnownGoal||(lud._lastKnownGoal=new THREE.Vector3());lud._lastKnownGoal.set(player.x,0,player.z);}
  if(d<2.2){attackCooldown-=dt;if(attackCooldown<=0){attackCooldown=1.4;playAnim('attack');killPlayer()}return}
- const goal=canSeePlayer?new THREE.Vector3(player.x,0,player.z):lud._lastKnownGoal;const hunting=!!goal&&(canSeePlayer||!locust.path?.completed);monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
+ const goal=canSeePlayer?new THREE.Vector3(lockedTarget.x,0,lockedTarget.z):lud._lastKnownGoal;const hunting=!!goal&&(canSeePlayer||!locust.path?.completed);monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
  if(hunting){virtualKeyboardMove(locust,goal,speed,dt,locustObstacleRecords(),.85,locustStep);}playAnim(hunting?'run':d>5?'walk':'idle');
  const nav=locust.userData?._soundBusNavigation;status(nav?.mode==='sound-bus'?'SOUND-BUS NAVIGATION':hunting?'DIRECT PLAYER TRACKING':'STALKING');
  debugLines.clear();
