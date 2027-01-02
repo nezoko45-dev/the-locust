@@ -284,38 +284,24 @@ function plainDirectMove(actor,target,speed,dt,moveStep){
  return moved;
 }
 
-function updateScreenSampleGizmo(actor,records,radius,chosenX,chosenZ,blocked){
- if(!window.__screenSampleGizmos||!actor?.position)return;
- const ud=actor.userData||(actor.userData={}),now=performance.now();
- if(now-(ud._screenSampleGizmoAt||0)<180)return;
- ud._screenSampleGizmoAt=now;
- let group=ud._screenSampleGizmo;
- if(!group){group=new THREE.Group();group.name="NPC_500_Angle_Samples";scene.add(group);ud._screenSampleGizmo=group}
- const count=500,reach=3.2,positions=new Float32Array(count*6),colors=new Float32Array(count*6);
- const p=actor.position,baseY=(p.y||0)+.22;
- for(let i=0;i<count;i++){
-  const a=i*Math.PI*2/count,x=Math.sin(a),z=Math.cos(a),offset=i*6;
-  positions[offset]=p.x;positions[offset+1]=baseY;positions[offset+2]=p.z;
-  positions[offset+3]=p.x+x*reach;positions[offset+4]=baseY;positions[offset+5]=p.z+z*reach;
-  const dot=x*chosenX+z*chosenZ,chosen=dot>.999;
-  const red=chosen?1:(blocked?.95:.25),green=chosen?.9:.55,blue=chosen?.2:1;
-  for(let k=0;k<2;k++){colors[offset+k*3]=red;colors[offset+k*3+1]=green;colors[offset+k*3+2]=blue}
- }
- let line=group.userData.lines;
- if(!line){
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute("position",new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute("color",new THREE.BufferAttribute(colors,3).setUsage(THREE.DynamicDrawUsage));
-  line=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.72,depthTest:false}));
-  line.renderOrder=30;group.add(line);group.userData.lines=line;
- }else{
-  line.geometry.attributes.position.array.set(positions);line.geometry.attributes.position.needsUpdate=true;
-  line.geometry.attributes.color.array.set(colors);line.geometry.attributes.color.needsUpdate=true;
- }
+function getObjectDirectionSamples500(record){
+ const source=record?.bounds||(record?.key&&typeof record.key==="object"?record.key:record);
+ if(!source)return null;
+ if(!source._directionSamples500){const samples=new Float32Array(1000);for(let i=0;i<500;i++){const a=i*Math.PI*2/500;samples[i*2]=Math.sin(a);samples[i*2+1]=Math.cos(a)}source._directionSamples500=samples}
+ return source._directionSamples500;
+}
+function updateObjectSampleGizmo(record,chosenX,chosenZ,radius){
+ if(!window.__screenSampleGizmos||!record)return;
+ const source=record?.bounds||(record?.key&&typeof record.key==="object"?record.key:record);if(!source)return;
+ const now=performance.now();if(now-(source._objectSampleGizmoAt||0)<180)return;source._objectSampleGizmoAt=now;
+ let group=source._objectSampleGizmo;if(!group){group=new THREE.Group();group.name="OBJECT_500_Angle_Samples";scene.add(group);source._objectSampleGizmo=group}
+ const samples=getObjectDirectionSamples500(record),reach=Math.max(.9,(Number(record.r)||.6)+1.4),positions=new Float32Array(3000),colors=new Float32Array(3000);
+ for(let i=0;i<500;i++){const x=samples[i*2],z=samples[i*2+1],o=i*6;positions[o]=record.x;positions[o+1]=.18;positions[o+2]=record.z;positions[o+3]=record.x+x*reach;positions[o+4]=.18;positions[o+5]=record.z+z*reach;const chosen=x*chosenX+z*chosenZ>.999;for(let k=0;k<2;k++){colors[o+k*3]=chosen?1:.25;colors[o+k*3+1]=chosen?.9:.55;colors[o+k*3+2]=chosen?.2:1}}
+ let line=group.userData.lines;if(!line){const geometry=new THREE.BufferGeometry();geometry.setAttribute("position",new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));geometry.setAttribute("color",new THREE.BufferAttribute(colors,3).setUsage(THREE.DynamicDrawUsage));line=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.72,depthTest:false}));line.renderOrder=30;group.add(line);group.userData.lines=line}else{line.geometry.attributes.position.array.set(positions);line.geometry.attributes.position.needsUpdate=true;line.geometry.attributes.color.array.set(colors);line.geometry.attributes.color.needsUpdate=true}
  group.visible=true;
 }
 window.__screenSampleGizmos=window.__screenSampleGizmos||false;
-window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__screenSampleGizmos=!window.__screenSampleGizmos;scene?.traverse(o=>{if(o?.name==="NPC_500_Angle_Samples")o.visible=window.__screenSampleGizmos;});}});
+window.addEventListener("keydown",e=>{if(e.code==="KeyG"&&!e.repeat){window.__screenSampleGizmos=!window.__screenSampleGizmos;scene?.traverse(o=>{if(o?.name==="OBJECT_500_Angle_Samples")o.visible=window.__screenSampleGizmos})}});
 function virtualKeyboardMove(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||dt<=0||typeof moveStep!=="function")return false;
  const goal=target?(target.position||target.pos||target):null;
