@@ -239,84 +239,7 @@ function moveWithSoundBus(actor,target,speed,dt,records,radius,moveStep){
  if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;const p=actor.position,ud=actor.userData||(actor.userData={}),dx=target.x-p.x,dz=target.z-p.z,distance=Math.hypot(dx,dz);if(distance<.06){ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:false,arrived:true};return false}let tx=0,tz=0,total=0;for(const o of records||[]){const ox=Number(o.x),oz=Number(o.z),rad=Math.max(.5,Number(o.r)||.8),nx=p.x-ox,nz=p.z-oz,gap=Math.hypot(nx,nz)||.001,clearance=Math.max(0,gap-rad-radius);if(clearance>=7.5)continue;const normalX=nx/gap,normalZ=nz/gap;let ax=-normalZ,az=normalX;if(ax*dx+az*dz<0){ax=-ax;az=-az}const q=1-clearance/7.5,w=q*q/(.35+clearance);tx+=ax*w;tz+=az*w;total+=w}let gx=dx/distance,gz=dz/distance,repulsion=0,tl=Math.hypot(tx,tz);if(tl>.0001){tx/=tl;tz/=tl;repulsion=Math.min(.92,total*.48);gx=gx*(1-repulsion)+tx*repulsion;gz=gz*(1-repulsion)+tz*repulsion}const len=Math.hypot(gx,gz)||1;gx/=len;gz/=len;const step=Math.min(Math.max(0,speed)*dt,distance);if(step>1e-6)moveStep(gx*step,gz*step);if(actor.rotation)actor.rotation.y=Math.atan2(gx,gz);ud._soundBusNavigation={mode:"wall-tangent-repulsion-field",active:true,repulsion,heard:0,avoiding:repulsion>.04};return true;
 }
 function sampleBridgeNavigate(actor,target,speed,dt,records,radius,moveStep){
- if(!actor?.position||!target||dt<=0||typeof moveStep!=="function")return false;
- const p=actor.position,path=actor.path&&typeof actor.path==="object"?actor.path:(actor.path={});
- const shapes=vectorNodeShapes(records||[]),distance=Math.hypot(target.x-p.x,target.z-p.z),now=performance.now();
- if(distance<.08){path.isSteering=false;path.direction=null;return false}
- const hasLOS=!vectorNodePathBlocked(p,target,shapes,Math.max(.08,(Number(radius)||.4)*.7));
- // Give the Locust its own forward-facing perspective camera for object projection.
- let viewCamera=path.targetCamera;
- if(!viewCamera){viewCamera=new THREE.PerspectiveCamera(76,1,.1,120);viewCamera.name="Locust object-awareness perspective camera";path.targetCamera=viewCamera}
- const facing=Number.isFinite(actor.rotation?.y)?actor.rotation.y:Math.atan2(path.direction?.x||0,path.direction?.z||1);
- viewCamera.position.set(p.x,p.y+1.35,p.z);
- // Three.js cameras look down local -Z; the Locust faces local +Z.
- viewCamera.rotation.set(0,facing+Math.PI,0);
- viewCamera.updateProjectionMatrix();viewCamera.updateMatrixWorld(true);
- const isProjected=point=>{
-  const v=new THREE.Vector3(point.x,point.y,point.z).project(viewCamera);
-  return v.z>=-1&&v.z<=1&&Math.abs(v.x)<=1&&Math.abs(v.y)<=1;
- };
- let projectedObject=null,projectedDistance=Infinity;
- for(const shape of shapes){
-  const d=Math.hypot(shape.x-p.x,shape.z-p.z);
-  if(d>40||d>=projectedDistance)continue;
-  if(isProjected({x:shape.x,y:p.y+1.5,z:shape.z})){projectedObject=shape;projectedDistance=d}
- }
- // Measure distance to the obstacle's near edge, not just its center.
- const nearestObjectDistance=shapes.reduce((best,s)=>Math.min(best,Math.hypot(Math.max(0,Math.abs(s.x-p.x)-s.hx),Math.max(0,Math.abs(s.z-p.z)-s.hz))),Infinity);
- const closeObject=nearestObjectDistance<=8;
- const valid=path.direction&&Number.isFinite(path.direction.x)&&Number.isFinite(path.direction.z);
- const calculateAvoidance=()=>{
-  const dx=target.x-p.x,dz=target.z-p.z,len=Math.hypot(dx,dz)||1;
-  let vx=0,vz=0,total=0;
-  for(const s of shapes){
-   const ox=p.x-s.x,oz=p.z-s.z,gap=Math.hypot(ox,oz)||.001,clearance=gap-s.hx-s.hz-radius;
-   if(clearance>9)continue;
-   const nx=ox/gap,nz=oz/gap,sideX=-nz,sideZ=nx,sign=sideX*dx+sideZ*dz>=0?1:-1;
-   const weight=1/(.4+Math.max(0,clearance));
-   vx+=(nx*.35+sideX*sign*.9)*weight;vz+=(nz*.35+sideZ*sign*.9)*weight;total+=weight;
-  }
-  if(total>0){const len=Math.hypot(vx,vz)||1;vx/=len;vz/=len}
-  else{vx=-dz/len;vz=dx/len}
-  const bx=dx/len*.25+vx*.75,bz=dz/len*.25+vz*.75,bl=Math.hypot(bx,bz)||1;
-  return {x:bx/bl,z:bz/bl};
- };
- let steering;
- // Clear target LOS always takes priority and immediately restores direct chase.
- if(hasLOS){
-  const dx=target.x-p.x,dz=target.z-p.z,len=Math.hypot(dx,dz)||1;
-  steering={x:dx/len,z:dz/len};
-  path.direction={x:steering.x,z:steering.z};
-  path.isSteering=false;
-  path.lastDirectionAdjust=now;
- }else if(closeObject){
-  // Only objects within 8 units use the timed 1.5-second navigation refresh.
-  if(!valid||!path.isSteering||now-(path.lastDirectionAdjust??-Infinity)>=1500){
-   path.direction=calculateAvoidance();
-   path.lastDirectionAdjust=now;
-  }
-  path.isSteering=true;
- }else if(projectedObject){
-  // Beyond 8 units, projection locks the current direction until LOS clears
-  // or the obstacle enters the 8-unit timed-navigation zone.
-  if(!valid||!path.isSteering)path.direction=calculateAvoidance();
-  path.isSteering=true;
- }else{
-  // Keep the current navigation direction while LOS is blocked; do not
-  // introduce extra timed steering outside the close-object zone.
-  if(!valid||!path.isSteering)path.direction=calculateAvoidance();
-  path.isSteering=true;
- }
- if(!steering){
-  const len=Math.hypot(path.direction?.x||0,path.direction?.z||0)||1;
-  steering={x:(path.direction?.x||0)/len,z:(path.direction?.z||0)/len};
- }
- const step=Math.max(0,Number(speed)||0)*dt,bx=p.x,bz=p.z;
- if(step>.0001)moveStep(steering.x*step,steering.z*step);
- const moved=Math.hypot(p.x-bx,p.z-bz)>.001;
- if(actor.rotation)actor.rotation.y=Math.atan2(steering.x,steering.z);
- path.lastNavigation={mode:"perspective-projected-property-steering",hasLOS,targetInView:hasLOS,directionLocked:!!path.isSteering,projectedObject:!!projectedObject,projectedObjectDistance:Number.isFinite(projectedDistance)?projectedDistance:null,closeObject,adjustIntervalMs:1500,steeringX:steering.x,steeringZ:steering.z,blocked:!moved};
- return moved;
+ return waypointDirectMove(actor,target,speed,dt,moveStep);
 }
 function drawSampleBridgeDebug(){
  if(!window.__fovShow)return;
@@ -344,6 +267,22 @@ function setFOVDebug(show){
 
 
 function locustObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:o.r,key:o}))}
+function waypointDirectMove(actor,target,speed,dt,moveStep){
+ if(!actor?.position||dt<=0||typeof moveStep!=="function")return false;
+ const goal=target?(target.position||target.pos||target):null;
+ if(!goal||!Number.isFinite(goal.x)||!Number.isFinite(goal.z))return false;
+ const p=actor.position,dx=goal.x-p.x,dz=goal.z-p.z,distance=Math.hypot(dx,dz);
+ const ud=actor.userData||(actor.userData={});
+ if(distance<=.12){ud._vectorNodeNavigation={active:false,arrived:true,mode:"waypoint-chain-direct"};return false}
+ const step=Math.min(distance,Math.max(0,Number(speed)||0)*dt);
+ if(step<=1e-6)return false;
+ const beforeX=p.x,beforeZ=p.z;
+ moveStep(dx/distance*step,dz/distance*step);
+ const moved=Math.hypot(p.x-beforeX,p.z-beforeZ)>.001;
+ if(moved&&actor.rotation)actor.rotation.y=Math.atan2(p.x-beforeX,p.z-beforeZ);
+ ud._vectorNodeNavigation={active:moved,arrived:distance<=step+.12,mode:"waypoint-chain-direct"};
+ return moved;
+}
 function waypointChainTarget(actor,target,spacing=5,reach=1.05){
  if(!actor?.position)return target||null;
  const p=actor.position,path=actor.path||(actor.path={}),now=performance.now();
