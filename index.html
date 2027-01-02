@@ -344,15 +344,42 @@ function setFOVDebug(show){
 
 
 function locustObstacleRecords(){return obstacles.map((o,i)=>({x:o.x,z:o.z,r:o.r,key:o}))}
+function waypointChainTarget(actor,target,spacing=5,reach=1.05){
+ if(!actor?.position)return target||null;
+ const p=actor.position,path=actor.path||(actor.path={}),now=performance.now();
+ const finite=q=>q&&Number.isFinite(q.x)&&Number.isFinite(q.z);
+ if(finite(target)){
+  const y=Number.isFinite(target.y)?target.y:0;
+  const moved=!path.lastKnownGoal||Math.hypot(target.x-path.lastKnownGoal.x,target.z-path.lastKnownGoal.z)>2.6;
+  path.lastKnownGoal||(path.lastKnownGoal=new THREE.Vector3());
+  path.lastKnownGoal.set(target.x,y,target.z);
+  if(!Array.isArray(path.waypoints)||!path.waypoints.length||moved||now-(path.builtAt||0)>2600||path.completed){
+   const dx=target.x-p.x,dz=target.z-p.z,d=Math.hypot(dx,dz),count=Math.max(1,Math.ceil(d/spacing));
+   path.waypoints=[];
+   for(let i=1;i<=count;i++){const f=i/count;path.waypoints.push(new THREE.Vector3(p.x+dx*f,y,p.z+dz*f))}
+   path.waypointIndex=0;path.completed=false;path.builtAt=now;
+  }
+ }
+ const goal=path.lastKnownGoal||target;
+ if(!finite(goal))return null;
+ const points=path.waypoints;
+ if(!Array.isArray(points)||!points.length)return goal;
+ let index=Math.max(0,path.waypointIndex||0);
+ while(index<points.length&&Math.hypot(points[index].x-p.x,points[index].z-p.z)<=reach)index++;
+ path.waypointIndex=index;
+ if(index>=points.length){path.completed=true;return goal}
+ path.waypointChain=true;
+ return points[index];
+}
 function locustStep(dx,dz){const [x,z]=moveActor(locust.position.x,locust.position.z,dx,dz,.85);locust.position.x=x;locust.position.z=z}
 function killPlayer(){if(dead)return;dead=true;respawnAt=clock.elapsedTime+2.2;status('THE LOCUST CAUGHT YOU');$('dead').style.display='grid'}
 function updateMonster(dt,t){
  if(!locust||!spawned||dead)return;
  const px=locust.position.x,pz=locust.position.z,dx=player.x-px,dz=player.z-pz,d=Math.hypot(dx,dz);
- locust.rotation.y=Math.atan2(dx,dz);const canSeePlayer=d<48;if(canSeePlayer)lastSeen=t;
+ locust.rotation.y=Math.atan2(dx,dz);const canSeePlayer=d<48;const lud=locust.userData||(locust.userData={});if(canSeePlayer){lastSeen=t;lud._lastKnownGoal||(lud._lastKnownGoal=new THREE.Vector3());lud._lastKnownGoal.set(player.x,0,player.z);}
  if(d<2.2){attackCooldown-=dt;if(attackCooldown<=0){attackCooldown=1.4;playAnim('attack');killPlayer()}return}
- const hunting=canSeePlayer||t-lastSeen<12;monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
- if(hunting)sampleBridgeNavigate(locust,new THREE.Vector3(player.x,0,player.z),speed,dt,locustObstacleRecords(),.85,locustStep);playAnim(hunting?'run':d>5?'walk':'idle');
+ const goal=canSeePlayer?new THREE.Vector3(player.x,0,player.z):lud._lastKnownGoal;const hunting=!!goal&&(canSeePlayer||!locust.path?.completed);monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
+ if(hunting){const chainGoal=waypointChainTarget(locust,goal);sampleBridgeNavigate(locust,chainGoal,speed,dt,locustObstacleRecords(),.85,locustStep);}playAnim(hunting?'run':d>5?'walk':'idle');
  const nav=locust.userData?._soundBusNavigation;status(nav?.mode==='sound-bus'?'SOUND-BUS NAVIGATION':hunting?'DIRECT PLAYER TRACKING':'STALKING');
  debugLines.clear();
  if(debug)line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
