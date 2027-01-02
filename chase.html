@@ -801,20 +801,20 @@ function perlinRangeNoise1D(x){
 function enemyTargetInRange(actor,target,now){
  const ud=actor.userData||(actor.userData={});
  if(!Number.isFinite(ud._rangeNoiseSeed))ud._rangeNoiseSeed=Math.random()*10000;
- // Guaranteed Perlin-timed lock breaks make target dropping visible, not a rare near-zero coincidence.
+ // Perlin schedules a fresh target lock; it never disables infinite-range detection.
  if(!Number.isFinite(ud._nextRangeDropAt))ud._nextRangeDropAt=now+2200+(ud._rangeNoiseSeed%3600);
- if(now>=ud._nextRangeDropAt){ud._rangeDropUntil=now+650;ud._nextRangeDropAt=now+5200+(ud._rangeNoiseSeed%4800);}
- if(now<(ud._rangeDropUntil||0)){ud._rangeDropout=true;return false;}
+ if(now>=ud._nextRangeDropAt){
+  ud._perlinRetarget=true;
+  ud._nextRangeDropAt=now+1800+perlinRangeNoise1D(now*.00019+ud._rangeNoiseSeed+31)*6200;
+ }
  const u=perlinRangeNoise1D(now*.00042+ud._rangeNoiseSeed);
- if(u<=.12){ud._rangeDropout=true;return false}
+ if(u>.91)ud._perlinRetarget=true;
  ud._rangeDropout=false;
- // Detection has no distance cap: Perlin controls dropout timing, not maximum range.
- const range=Infinity;
- const dx=target.x-actor.position.x,dz=target.z-actor.position.z;
- return Math.hypot(dx,dz)<=range;
+ // Detection remains uncapped; Perlin randomizes when a new target is selected.
+ return Number.isFinite(target.x)&&Number.isFinite(target.z);
 }
 
-function midpointNavigate(dt){if(!monster||dead)return;const p=monster.position,now=performance.now(),inRange=enemyTargetInRange(monster,{x:player.x,z:player.z},now);if(!inRange){monster.userData._npcMoveVelocity={x:0,z:0};anim('idle');return}const dx=player.x-p.x,dz=player.z-p.z,dist=Math.hypot(dx,dz),fd=Math.max(0,Math.min(dt,.05));if(dist<=1.7){monster.userData._npcMoveVelocity={x:0,z:0};monster.rotation.y=Math.atan2(dx,dz);caught();return}if(dist<.001||fd<=0)return;const beforeX=p.x,beforeZ=p.z;moveWithVectorNodes(monster,{x:player.x,z:player.z},7,fd,obstacles,.48,(mx,mz)=>locustSlideMove(p,mx,mz,.48));const ax=p.x-beforeX,az=p.z-beforeZ;if(Math.hypot(ax,az)>.001)monster.rotation.y=Math.atan2(ax,az);anim('run');const st=document.getElementById('status');if(st)st.textContent='VECTOR FLOW FIELD · '+(monster.userData?._vectorNodeNavigation?.nodeCount||0)+' NODES'}
+function midpointNavigate(dt){if(!monster||dead)return;const p=monster.position,now=performance.now(),inRange=enemyTargetInRange(monster,{x:player.x,z:player.z},now);if(!inRange){monster.userData._npcMoveVelocity={x:0,z:0};anim('idle');return}monster.userData._perlinRetarget=false;const dx=player.x-p.x,dz=player.z-p.z,dist=Math.hypot(dx,dz),fd=Math.max(0,Math.min(dt,.05));if(dist<=1.7){monster.userData._npcMoveVelocity={x:0,z:0};monster.rotation.y=Math.atan2(dx,dz);caught();return}if(dist<.001||fd<=0)return;const beforeX=p.x,beforeZ=p.z;moveWithVectorNodes(monster,{x:player.x,z:player.z},7,fd,obstacles,.48,(mx,mz)=>locustSlideMove(p,mx,mz,.48));const ax=p.x-beforeX,az=p.z-beforeZ;if(Math.hypot(ax,az)>.001)monster.rotation.y=Math.atan2(ax,az);anim('run');const st=document.getElementById('status');if(st)st.textContent='VECTOR FLOW FIELD · '+(monster.userData?._vectorNodeNavigation?.nodeCount||0)+' NODES'}
 
 function clear(x,z,r,ox,oz){const near=nearbyObstacles((x+ox)*.5,(z+oz)*.5,Math.hypot(x-ox,z-oz)+r+3),n=Math.max(1,Math.ceil(Math.hypot(x-ox,z-oz)/.3));for(let i=0;i<=n;i++){const t=i/n,px=ox+(x-ox)*t,pz=oz+(z-oz)*t;for(const o of near){const dx=px-o.x,dz=pz-o.z,rr=r+o.r;if(dx*dx+dz*dz<rr*rr)return false}}return true}
 function locustSlideMove(position,dx,dz,r){
