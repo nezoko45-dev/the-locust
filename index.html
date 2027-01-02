@@ -349,7 +349,7 @@ function updateMonster(dt,t){
  locust.rotation.y=Math.atan2(dx,dz);const canSeePlayer=d<48;const lud=locust.userData||(locust.userData={});if(canSeePlayer){lastSeen=t;lud._lastKnownGoal||(lud._lastKnownGoal=new THREE.Vector3());lud._lastKnownGoal.set(player.x,0,player.z);}
  if(d<2.2){attackCooldown-=dt;if(attackCooldown<=0){attackCooldown=1.4;playAnim('attack');killPlayer()}return}
  const goal=canSeePlayer?new THREE.Vector3(player.x,0,player.z):lud._lastKnownGoal;const hunting=!!goal&&(canSeePlayer||!locust.path?.completed);monsterState=hunting?'hunt':'stalk';const speed=hunting?4.7:1.65;
- if(hunting){const breadcrumbGoal=breadcrumbTrailTarget(locust,goal,5,1.05,locustObstacleRecords(),.85);sampleBridgeNavigate(locust,breadcrumbGoal,speed,dt,locustObstacleRecords(),.85,locustStep);}playAnim(hunting?'run':d>5?'walk':'idle');
+ if(hunting){const breadcrumbGoal=breadcrumbTrailTarget(locust,goal,2.2,.85,locustObstacleRecords(),.85);sampleBridgeNavigate(locust,breadcrumbGoal,speed,dt,locustObstacleRecords(),.85,locustStep);}playAnim(hunting?'run':d>5?'walk':'idle');
  const nav=locust.userData?._soundBusNavigation;status(nav?.mode==='sound-bus'?'SOUND-BUS NAVIGATION':hunting?'DIRECT PLAYER TRACKING':'STALKING');
  debugLines.clear();
  if(debug)line(new THREE.Vector3(px,.45,pz),new THREE.Vector3(player.x,.45,player.z),hunting?0xff3333:0x65ff9a);
